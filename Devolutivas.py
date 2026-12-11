@@ -350,7 +350,6 @@ class AssistenteTriagem:
                 for item in tree_comp.get_children(): tree_comp.delete(item)
                 linhas_novas_para_exportar.clear()
                 
-                registros_novos = []
                 try:
                     df1 = ler_planilha_excel(p1_path, entry_aba_p1.get())
                 except Exception as e_ler:
@@ -360,8 +359,8 @@ class AssistenteTriagem:
                         "Se for arquivo .xls antigo ou relatório de sistema, abra no Excel e salve como .xlsx.\n\n"
                         f"Detalhe técnico:\n{e_ler}", parent=janela_comp)
                     return
-                if not registros_novos:
-                    messagebox.showwarning("Nada encontrado", "Não encontrei nenhuma linha de devolutiva na Planilha/Pasta Nova.", parent=janela_comp)
+                if df1.empty:
+                    messagebox.showwarning("Nada encontrado", "A planilha selecionada está vazia ou não possui linhas para analisar.", parent=janela_comp)
                     return
                     
                 lbl_status.config(text="Status: Lendo Planilha Master (Isso pode demorar dependendo do tamanho)...", fg="#2980b9")
@@ -394,6 +393,7 @@ class AssistenteTriagem:
                 lbl_status.config(text="Status: Separando o que já existe do que é novo...", fg="#8e44ad")
                 janela_comp.update_idletasks()
 
+                total_repetidas = 0
                 for idx, row in df1.iterrows():
                     val_mes = obter_valor_linha(row, 0)
                     val_unid = obter_valor_linha(row, 1)
@@ -427,13 +427,18 @@ class AssistenteTriagem:
                     
                     if is_dup:
                         total_repetidas += 1
-                        tree_comp.insert("", tk.END, values=valores, tags=("repetida",))
+                        valores_linha = ("REPETIDA", val_mes, val_unid, val_quem, assunto_resumo)
+                        tree_comp.insert("", tk.END, values=valores_linha, tags=("repetida",))
                     else:
-                        tree_comp.insert("", tk.END, values=valores, tags=("nova",))
+                        valores_linha = ("NOVA", val_mes, val_unid, val_quem, assunto_resumo)
+                        tree_comp.insert("", tk.END, values=valores_linha, tags=("nova",))
                         linhas_novas_para_exportar.append({
-                            "MÊS": registro["MÊS"], "UNIDADE": registro["UNIDADE"], "QUEM": registro["QUEM"],
-                            "ASSUNTO DA RECLAMAÇÃO": registro["ASSUNTO DA RECLAMAÇÃO"],
-                            "RESOLUÇÃO DA RECLAMAÇÃO": registro["RESOLUÇÃO DA RECLAMAÇÃO"], "TAG": ""
+                            "MÊS": val_mes,
+                            "UNIDADE": val_unid,
+                            "QUEM": val_quem,
+                            "ASSUNTO DA RECLAMAÇÃO": val_assunto,
+                            "RESOLUÇÃO DA RECLAMAÇÃO": val_resol,
+                            "TAG": ""
                         })
                         assinaturas_novas_vistas.add(assinatura_atual)
                         
