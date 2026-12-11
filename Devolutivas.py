@@ -6,6 +6,7 @@ import warnings
 import json
 import math
 import difflib
+import tempfile
 from openpyxl.styles import Alignment
 from openpyxl import load_workbook
 from datetime import datetime
@@ -719,6 +720,393 @@ class AssistenteTriagem:
         self.lbl_foco.config(text="Polígono ajustado! Clique em PUXAR na direita para extrair e alinhar.", fg="#27ae60")
 
     # ==============================================================================
+    # GERENCIAMENTO OPCIONAL DO PDF ABERTO
+    # ==============================================================================
+    def gerenciar_paginas_pdf(self):
+        if not HAS_PDF_VISION:
+            messagebox.showwarning("Recurso indisponível", "O gerenciamento de páginas exige PyMuPDF. Instale com: pip install pymupdf")
+            return
+
+        id_aba = self.notebook.select()
+        dados_aba = self.abas_abertas.get(id_aba)
+        if not dados_aba or os.path.splitext(dados_aba.get("id_hist", ""))[1].lower() != ".pdf":
+            messagebox.showwarning("PDF não selecionado", "Abra um arquivo PDF para gerenciar as páginas.")
+            return
+
+        caminho = dados_aba.get("id_hist", "")
+        if not os.path.isfile(caminho):
+            messagebox.showerror("Arquivo não encontrado", "Não foi possível localizar o PDF aberto.")
+            return
+
+        try:
+            with fitz.open(caminho) as documento:
+                total_paginas = len(documento)
+                descricoes = []
+                for indice in range(total_paginas):
+                    texto = documento.load_page(indice).get_text("text").strip()
+                    texto = " ".join(texto.split())
+                    resumo = texto[:105] + ("..." if len(texto) > 105 else "")
+                    if not resumo:
+                        resumo = "Página digitalizada ou sem texto selecionável"
+                    descricoes.append(f"Página {indice + 1:03d}  |  {resumo}")
+        except Exception as e:
+            messagebox.showerror("Erro ao ler PDF", f"Não foi possível carregar as páginas.\n\nDetalhe: {e}")
+            return
+
+        if total_paginas == 0:
+            messagebox.showinfo("PDF vazio", "Este arquivo não possui páginas para gerenciar.")
+            return
+
+        janela = tk.Toplevel(self.root)
+        janela.title("Gerenciar páginas do PDF")
+        janela.geometry("760x560")
+        janela.minsize(620, 420)
+        janela.transient(self.root)
+        janela.grab_set()
+
+        tk.Label(
+            janela,
+            text=f"Gerenciar páginas — {os.path.basename(caminho)}",
+            font=("Segoe UI", 12, "bold"),
+            fg="#2c3e50"
+        ).pack(anchor="w", padx=16, pady=(14, 3))
+
+        tk.Label(
+            janela,
+            text=f"O arquivo possui {total_paginas} página(s). Selecione uma ou mais páginas na lista.",
+            font=("Segoe UI", 9),
+            fg="#566573"
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+
+        frame_lista = tk.Frame(janela)
+        frame_lista.pack(fill=tk.BOTH, expand=True, padx=16, pady=4)
+
+        lista = tk.Listbox(
+            frame_lista,
+            selectmode=tk.EXTENDED,
+            exportselection=False,
+            font=("Segoe UI", 9),
+            activestyle="dotbox",
+            selectbackground="#2980b9",
+            selectforeground="white",
+            height=18
+        )
+        barra = tk.Scrollbar(frame_lista, orient=tk.VERTICAL, command=lista.yview)
+        lista.configure(yscrollcommand=barra.set)
+        lista.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        barra.pack(side=tk.RIGHT, fill=tk.Y)
+
+        for descricao in descricoes:
+            lista.insert(tk.END, descricao)
+
+        frame_selecao = tk.Frame(janela)
+        frame_selecao.pack(fill=tk.X, padx=16, pady=(6, 2))
+
+        def selecionar_todas():
+            lista.selection_set(0, tk.END)
+
+        def limpar_selecao():
+            lista.selection_clear(0, tk.END)
+
+        tk.Button(
+            frame_selecao,
+            text="Selecionar todas",
+            command=selecionar_todas,
+            font=("Segoe UI", 8)
+        ).pack(side=tk.LEFT, padx=(0, 6))
+        tk.Button(
+            frame_selecao,
+            text="Limpar seleção",
+            command=limpar_selecao,
+            font=("Segoe UI", 8)
+        ).pack(side=tk.LEFT)
+
+        tk.Label(
+            janela,
+            text="A ação gera um novo PDF. O arquivo original não será alterado.",
+            font=("Segoe UI", 9, "italic"),
+            fg="#7f8c8d"
+        ).pack(anchor="w", padx=16, pady=(8, 4))
+
+        frame_botoes = tk.Frame(janela)
+        frame_botoes.pack(fill=tk.X, padx=16, pady=(5, 14))
+
+        def executar_acao(modo):
+            indices = list(lista.curselection())
+            if not indices:
+                messagebox.showwarning("Nenhuma página selecionada", "Selecione ao menos uma página na lista.", parent=janela)
+                return
+
+            if modo == "excluir" and len(indices) == total_paginas:
+                messagebox.showwarning(
+                    "Ação não permitida",
+                    "Não é possível excluir todas as páginas. O PDF precisa manter ao menos uma página.",
+                    parent=janela
+                )
+                return
+
+            arquivo_gerado = self._salvar_paginas_pdf(caminho, indices, modo, janela)
+            if arquivo_gerado:
+                janela.destroy()
+                acao = "com as páginas selecionadas" if modo == "extrair" else "sem as páginas selecionadas"
+                if messagebox.askyesno(
+                    "PDF criado",
+                    f"O novo arquivo foi salvo com sucesso:\n\n{arquivo_gerado}\n\nDeseja abrir a cópia agora?",
+                    parent=self.root
+                ):
+                    self.abrir_arquivo_por_caminho(arquivo_gerado)
+
+        tk.Button(
+            frame_botoes,
+            text="📄 Extrair selecionadas para outro PDF",
+            bg="#2980b9",
+            fg="white",
+            activebackground="#1f618d",
+            activeforeground="white",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=7,
+            command=lambda: executar_acao("extrair")
+        ).pack(side=tk.LEFT)
+
+        tk.Button(
+            frame_botoes,
+            text="🗑️ Excluir selecionadas da cópia",
+            bg="#c0392b",
+            fg="white",
+            activebackground="#922b21",
+            activeforeground="white",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=7,
+            command=lambda: executar_acao("excluir")
+        ).pack(side=tk.LEFT, padx=8)
+
+        tk.Button(
+            frame_botoes,
+            text="Cancelar",
+            font=("Segoe UI", 9),
+            padx=12,
+            pady=7,
+            command=janela.destroy
+        ).pack(side=tk.RIGHT)
+
+    def _salvar_paginas_pdf(self, caminho, indices, modo, parent):
+        documento = None
+        novo_documento = None
+        caminho_temporario = None
+
+        try:
+            documento = fitz.open(caminho)
+            selecionadas = set(indices)
+
+            if modo == "extrair":
+                paginas_manter = sorted(selecionadas)
+                sufixo = "paginas_selecionadas"
+            else:
+                paginas_manter = [i for i in range(len(documento)) if i not in selecionadas]
+                sufixo = "sem_paginas_selecionadas"
+
+            if not paginas_manter:
+                messagebox.showwarning("PDF sem páginas", "A operação não pode gerar um PDF vazio.", parent=parent)
+                return None
+
+            pasta = os.path.dirname(caminho)
+            nome_base = os.path.splitext(os.path.basename(caminho))[0]
+            destino = filedialog.asksaveasfilename(
+                parent=parent,
+                title="Salvar novo PDF",
+                initialdir=pasta,
+                initialfile=f"{nome_base}_{sufixo}.pdf",
+                defaultextension=".pdf",
+                filetypes=[("Arquivo PDF", "*.pdf")]
+            )
+            if not destino:
+                return None
+
+            destino = os.path.normpath(destino)
+            if os.path.normcase(os.path.abspath(destino)) == os.path.normcase(os.path.abspath(caminho)):
+                messagebox.showwarning(
+                    "Escolha outro nome",
+                    "Para preservar o original, salve o resultado em um arquivo diferente.",
+                    parent=parent
+                )
+                return None
+
+            novo_documento = fitz.open()
+            for indice in paginas_manter:
+                novo_documento.insert_pdf(documento, from_page=indice, to_page=indice)
+
+            # Grava primeiro em um temporário e só depois substitui o destino escolhido.
+            pasta_destino = os.path.dirname(destino) or os.getcwd()
+            descritor, caminho_temporario = tempfile.mkstemp(
+                prefix="pdf_editado_",
+                suffix=".pdf",
+                dir=pasta_destino
+            )
+            os.close(descritor)
+            os.remove(caminho_temporario)
+
+            novo_documento.save(caminho_temporario, garbage=4, deflate=True)
+            os.replace(caminho_temporario, destino)
+            caminho_temporario = None
+            return destino
+
+        except Exception as e:
+            messagebox.showerror("Erro ao salvar PDF", f"Não foi possível criar o novo arquivo.\n\nDetalhe: {e}", parent=parent)
+            return None
+        finally:
+            if novo_documento is not None:
+                try:
+                    novo_documento.close()
+                except Exception:
+                    pass
+            if documento is not None:
+                try:
+                    documento.close()
+                except Exception:
+                    pass
+            if caminho_temporario and os.path.exists(caminho_temporario):
+                try:
+                    os.remove(caminho_temporario)
+                except Exception:
+                    pass
+
+    # ==============================================================================
+    # RENOMEAR ARQUIVOS ABERTOS
+    # ==============================================================================
+    def _icone_por_extensao(self, caminho):
+        extensao = os.path.splitext(caminho)[1].lower()
+        if extensao == ".pdf":
+            return "📄"
+        if extensao in [".png", ".jpg", ".jpeg"]:
+            return "🖼️"
+        if extensao in [".xlsx", ".xls", ".csv"]:
+            return "📊"
+        if extensao == ".pptx":
+            return "📽️"
+        return "📝"
+
+    def renomear_arquivo_aberto(self):
+        id_aba_atual = self.notebook.select()
+        dados_aba = self.abas_abertas.get(id_aba_atual)
+        if not dados_aba:
+            messagebox.showwarning("Nenhum arquivo aberto", "Selecione uma aba com arquivo aberto para renomear.")
+            return
+
+        caminho_atual = os.path.normpath(dados_aba.get("id_hist", ""))
+        if not caminho_atual or not os.path.isfile(caminho_atual):
+            messagebox.showerror("Arquivo não encontrado", "Não foi possível localizar o arquivo para renomear.")
+            return
+
+        nome_atual = os.path.basename(caminho_atual)
+        nome_base, extensao = os.path.splitext(nome_atual)
+        novo_nome = simpledialog.askstring(
+            "Renomear arquivo",
+            f"Digite o novo nome do arquivo (a extensão {extensao} será mantida):",
+            initialvalue=nome_base,
+            parent=self.root
+        )
+        if novo_nome is None:
+            return
+
+        novo_nome = novo_nome.strip()
+        if not novo_nome or novo_nome in [".", ".."]:
+            messagebox.showwarning("Nome inválido", "Digite um nome válido para o arquivo.")
+            return
+
+        caracteres_invalidos = '<>:"/\\|?*'
+        if any(caractere in novo_nome for caractere in caracteres_invalidos):
+            messagebox.showwarning("Nome inválido", "O nome não pode conter estes caracteres: <>:\"/\\|?*")
+            return
+
+        nome_digitado, extensao_digitada = os.path.splitext(novo_nome)
+        if extensao_digitada:
+            if extensao_digitada.lower() == extensao.lower():
+                novo_nome = nome_digitado
+            else:
+                messagebox.showwarning(
+                    "Extensão preservada",
+                    f"Este arquivo continuará com a extensão {extensao}. Digite apenas o novo nome, sem trocar o formato."
+                )
+                return
+
+        novo_nome = novo_nome.strip()
+        if not novo_nome:
+            messagebox.showwarning("Nome inválido", "Digite um nome válido para o arquivo.")
+            return
+
+        novo_caminho = os.path.join(os.path.dirname(caminho_atual), novo_nome + extensao)
+        if os.path.normcase(os.path.abspath(novo_caminho)) == os.path.normcase(os.path.abspath(caminho_atual)):
+            return
+        if os.path.exists(novo_caminho):
+            messagebox.showwarning("Arquivo já existe", f"Já existe um arquivo com este nome:\n\n{novo_caminho}")
+            return
+
+        try:
+            os.rename(caminho_atual, novo_caminho)
+        except PermissionError:
+            messagebox.showerror(
+                "Arquivo em uso",
+                "O Windows não permitiu renomear este arquivo. Feche-o em programas externos (Excel, Word ou leitor de PDF) e tente novamente."
+            )
+            return
+        except OSError as e:
+            messagebox.showerror("Erro ao renomear", f"Não foi possível renomear o arquivo.\n\nDetalhe: {e}")
+            return
+
+        novo_caminho = os.path.normpath(novo_caminho)
+        novo_nome_completo = os.path.basename(novo_caminho)
+        caminho_antigo_normalizado = os.path.normcase(os.path.normpath(caminho_atual))
+
+        chave_historico = None
+        for chave in self.arquivos_processados:
+            try:
+                if os.path.normcase(os.path.normpath(chave)) == caminho_antigo_normalizado:
+                    chave_historico = chave
+                    break
+            except Exception:
+                continue
+
+        if chave_historico is not None:
+            dados_historico = self.arquivos_processados.pop(chave_historico)
+        else:
+            dados_historico = {"status": "Em andamento"}
+
+        dados_historico["nome"] = novo_nome_completo
+        dados_historico["pasta"] = self.obter_nome_pasta(novo_caminho)
+        self.arquivos_processados[novo_caminho] = dados_historico
+
+        novo_titulo = f"{self._icone_por_extensao(novo_caminho)} {novo_nome_completo[:12]}..."
+        for widget_id, dados in self.abas_abertas.items():
+            caminho_aba = dados.get("id_hist", "")
+            if caminho_aba and os.path.normcase(os.path.normpath(caminho_aba)) == caminho_antigo_normalizado:
+                dados["id_hist"] = novo_caminho
+                dados["nome"] = novo_nome_completo
+                dados["pasta"] = self.obter_nome_pasta(novo_caminho)
+                try:
+                    self.notebook.tab(widget_id, text=novo_titulo)
+                except tk.TclError:
+                    pass
+
+        if self.id_historico_atual and os.path.normcase(os.path.normpath(self.id_historico_atual)) == caminho_antigo_normalizado:
+            self.id_historico_atual = novo_caminho
+            self.nome_arquivo_atual = novo_nome_completo
+            self.campo_unidade.delete(0, tk.END)
+            self.campo_unidade.insert(0, os.path.splitext(novo_nome_completo)[0].upper())
+            self.lbl_foco.config(text=f"Arquivo renomeado: {novo_nome_completo}", fg="#27ae60")
+
+        self.salvar_historico()
+        try:
+            self.atualizar_treeview_historico()
+        except Exception:
+            pass
+
+        messagebox.showinfo("Arquivo renomeado", f"O arquivo foi renomeado com sucesso:\n\n{novo_caminho}")
+
+    # ==============================================================================
     # OBTENÇÃO DINÂMICA DO NOME DA PASTA E ABERTURA DE ARQUIVOS
     # ==============================================================================
     def obter_nome_pasta(self, caminho):
@@ -762,6 +1150,30 @@ class AssistenteTriagem:
         id_hist = caminho_windows 
         nova_aba = tk.Frame(self.notebook, bg="#ecf0f1")
         self.poly_coords = [] 
+
+        # Barra de ações do arquivo: os comandos são opcionais e não interferem na extração.
+        frame_acoes = tk.Frame(nova_aba, bg="#dfe6e9", padx=10, pady=5)
+        frame_acoes.pack(fill=tk.X, side=tk.TOP)
+        tk.Label(
+            frame_acoes,
+            text="AÇÕES DO ARQUIVO",
+            bg="#dfe6e9",
+            fg="#34495e",
+            font=("Segoe UI", 8, "bold")
+        ).pack(side=tk.LEFT)
+        tk.Button(
+            frame_acoes,
+            text="✏️ Renomear arquivo",
+            bg="#607d8b",
+            fg="white",
+            activebackground="#455a64",
+            activeforeground="white",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=4,
+            command=self.renomear_arquivo_aberto
+        ).pack(side=tk.RIGHT, padx=3)
         
         try:
             if id_hist in self.arquivos_processados:
@@ -787,6 +1199,21 @@ class AssistenteTriagem:
                 self.abas_abertas[nova_aba._w] = {"tipo": "externo", "nome": nome_arquivo, "id_hist": id_hist, "pasta": pasta_pai, "widget": None}
 
             elif extensao in ['pdf', 'png', 'jpg', 'jpeg']:
+                if extensao == 'pdf':
+                    tk.Button(
+                        frame_acoes,
+                        text="🗂️ Gerenciar páginas",
+                        bg="#2980b9",
+                        fg="white",
+                        activebackground="#1f618d",
+                        activeforeground="white",
+                        relief=tk.FLAT,
+                        font=("Segoe UI", 9, "bold"),
+                        padx=10,
+                        pady=4,
+                        command=self.gerenciar_paginas_pdf
+                    ).pack(side=tk.RIGHT, padx=3)
+
                 paned_pdf = ttk.PanedWindow(nova_aba, orient=tk.VERTICAL)
                 paned_pdf.pack(fill=tk.BOTH, expand=True)
                 
