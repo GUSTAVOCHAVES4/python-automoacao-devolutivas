@@ -7,6 +7,7 @@ import json
 import math
 import difflib
 import tempfile
+import ctypes
 from openpyxl.styles import Alignment
 from openpyxl import load_workbook
 from datetime import datetime
@@ -91,8 +92,13 @@ class AssistenteTriagem:
         try:
             self.root.state('zoomed')
         except tk.TclError:
-            self.root.geometry("1200x800") 
-            
+            self.root.geometry("1200x800")
+
+        # Remove qualquer estado TOPMOST nativo que possa ter permanecido no Windows.
+        self._definir_janela_nao_topmost(self.root)
+        self.root.after(500, lambda: self._definir_janela_nao_topmost(self.root))
+        self.root.bind("<FocusOut>", self._agendar_rebaixamento_se_outra_aplicacao_ativar, add="+")
+
         style = ttk.Style()
         style.theme_use('clam')
         
@@ -114,6 +120,7 @@ class AssistenteTriagem:
         self.lbl_hist_detalhe_caminho = None
         self.lbl_hist_detalhe_datas = None
         self.txt_hist_eventos = None
+        self._focus_out_after_id = None
         
         self.poly_coords = [] 
         self.drag_mode = "new"
@@ -243,6 +250,107 @@ class AssistenteTriagem:
         btn_indecifravel.pack(fill=tk.X, pady=(0, 5))
 
 
+    def _definir_janela_nao_topmost(self, janela):
+        """Remove o estado 'sempre no topo' também no HWND do Windows."""
+        try:
+            if not janela or not janela.winfo_exists():
+                return
+
+            try:
+                janela.attributes("-topmost", False)
+            except tk.TclError:
+                pass
+
+            if os.name == "nt":
+                hwnd = ctypes.c_void_p(janela.winfo_id())
+                flags = 0x0001 | 0x0002 | 0x0010  # NOMOVE | NOSIZE | NOACTIVATE
+                ctypes.windll.user32.SetWindowPos(
+                    hwnd,
+                    ctypes.c_void_p(-2),  # HWND_NOTOPMOST
+                    0, 0, 0, 0,
+                    flags
+                )
+        except Exception:
+            pass
+
+    def _processo_em_primeiro_plano(self):
+        """Retorna o PID da janela ativa no Windows, ou None fora do Windows."""
+        if os.name != "nt":
+            return None
+        try:
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            if not hwnd:
+                return None
+            pid = ctypes.c_ulong()
+            ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            return pid.value
+        except Exception:
+            return None
+
+    def _agendar_rebaixamento_se_outra_aplicacao_ativar(self, event=None):
+        """Após a troca de foco, verifica se o usuário mudou para outro programa."""
+        try:
+            if self._focus_out_after_id:
+                self.root.after_cancel(self._focus_out_after_id)
+            self._focus_out_after_id = self.root.after(
+                180,
+                self._rebaixar_se_outra_aplicacao_estiver_ativa
+            )
+        except tk.TclError:
+            self._focus_out_after_id = None
+
+    def _rebaixar_se_outra_aplicacao_estiver_ativa(self):
+        self._focus_out_after_id = None
+        if os.name != "nt":
+            return
+
+        pid_ativo = self._processo_em_primeiro_plano()
+        if pid_ativo is None or pid_ativo == os.getpid():
+            return
+
+        try:
+            # Abaixa diálogos do Estúdio primeiro e a janela principal por último.
+            for filha in self.root.winfo_children():
+                if isinstance(filha, tk.Toplevel) and filha.winfo_exists():
+                    self._definir_janela_nao_topmost(filha)
+                    filha.lower()
+
+            self._definir_janela_nao_topmost(self.root)
+            self.root.lower()
+        except tk.TclError:
+            pass
+
+    def exibir_janela_secundaria(self, janela):
+        """Traz um pop-up para frente sem deixá-lo sempre no topo das outras aplicações."""
+        try:
+            if not janela or not janela.winfo_exists():
+                return
+
+            janela.transient(self.root)
+            janela.deiconify()
+            janela.update_idletasks()
+            self._definir_janela_nao_topmost(janela)
+            janela.lift()
+            janela.focus_force()
+
+            if os.name == "nt":
+                hwnd = ctypes.c_void_p(janela.winfo_id())
+                user32 = ctypes.windll.user32
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetWindowPos(
+                    hwnd,
+                    ctypes.c_void_p(0),  # HWND_TOP, sem tornar TOPMOST
+                    0, 0, 0, 0,
+                    0x0001 | 0x0002 | 0x0040  # NOMOVE | NOSIZE | SHOWWINDOW
+                )
+                user32.SetForegroundWindow(hwnd)
+        except Exception:
+            try:
+                janela.lift()
+                janela.focus_force()
+            except tk.TclError:
+                pass
+
     def janela_dialogo_ativa(self):
         """Retorna a janela Tk em uso para ancorar diálogos no local correto."""
         try:
@@ -271,9 +379,7 @@ class AssistenteTriagem:
         janela_comp = tk.Toplevel(self.root)
         janela_comp.title("⚖️ Comparador Inteligente de Planilhas")
         janela_comp.geometry("1050x550")
-        janela_comp.transient(self.root)
-        janela_comp.lift()
-        janela_comp.focus_force()
+        self.exibir_janela_secundaria(janela_comp)
         
         frame_top = tk.Frame(janela_comp, bg="#2c3e50", pady=15, padx=15)
         frame_top.pack(side=tk.TOP, fill=tk.X)
@@ -555,9 +661,7 @@ class AssistenteTriagem:
         janela_busca = tk.Toplevel(self.root)
         janela_busca.title("Buscar Reclamação na Planilha")
         janela_busca.geometry("1000x600")
-        janela_busca.transient(self.root)
-        janela_busca.lift()
-        janela_busca.focus_force()
+        self.exibir_janela_secundaria(janela_busca)
         
         frame_top = tk.Frame(janela_busca, pady=10, padx=15)
         frame_top.pack(fill=tk.X)
@@ -799,10 +903,6 @@ class AssistenteTriagem:
         janela.title("Gerenciar páginas do PDF")
         janela.geometry("760x560")
         janela.minsize(620, 420)
-        janela.transient(self.root)
-        janela.lift()
-        janela.focus_force()
-        janela.grab_set()
 
         tk.Label(
             janela,
@@ -932,6 +1032,8 @@ class AssistenteTriagem:
             pady=7,
             command=janela.destroy
         ).pack(side=tk.RIGHT)
+
+        self.exibir_janela_secundaria(janela)
 
     def _salvar_paginas_pdf(self, caminho, indices, modo, parent):
         documento = None
@@ -1677,9 +1779,6 @@ class AssistenteTriagem:
         janela_aviso = tk.Toplevel(self.root)
         janela_aviso.title("⚠️ Atenção: Possível Reclamação Duplicada!")
         janela_aviso.geometry("680x380")
-        janela_aviso.transient(self.root)
-        janela_aviso.lift()
-        janela_aviso.focus_force()
         
         tk.Label(janela_aviso, text="🚨 Encontramos uma reclamação parecida já salva na planilha!", font=("Segoe UI", 12, "bold"), fg="#c0392b").pack(pady=10)
         
@@ -1720,6 +1819,8 @@ class AssistenteTriagem:
         tk.Button(frame_botoes, text="✏️ Mesclar / Carregar Linha Antiga", bg="#27ae60", fg="white", font=("Segoe UI", 9, "bold"), command=acao_mesclar).pack(side=tk.LEFT, padx=10)
         tk.Button(frame_botoes, text="💾 Ignorar e Salvar como Nova", bg="#e67e22", fg="white", font=("Segoe UI", 9, "bold"), command=acao_salvar_nova).pack(side=tk.LEFT, padx=10)
         tk.Button(frame_botoes, text="❌ Cancelar", bg="#7f8c8d", fg="white", font=("Segoe UI", 9, "bold"), command=acao_cancelar).pack(side=tk.LEFT, padx=10)
+
+        self.exibir_janela_secundaria(janela_aviso)
 
     def executar_salvamento(self):
         self.salvar_config() 
@@ -2462,7 +2563,7 @@ class AssistenteTriagem:
 
     def mostrar_historico(self):
         if self.janela_hist and self.janela_hist.winfo_exists():
-            self.janela_hist.lift()
+            self.exibir_janela_secundaria(self.janela_hist)
             self.atualizar_treeview_historico()
             return
 
@@ -2757,7 +2858,7 @@ class AssistenteTriagem:
 
         janela.protocol("WM_DELETE_WINDOW", fechar_janela)
         self.atualizar_treeview_historico()
-        janela.focus_force()
+        self.exibir_janela_secundaria(janela)
 
     def executar_busca(self):
         self.lbl_resultado_busca.config(text="")
