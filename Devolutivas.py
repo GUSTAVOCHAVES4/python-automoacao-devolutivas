@@ -103,6 +103,17 @@ class AssistenteTriagem:
         self.linha_em_edicao = None
         self.janela_hist = None
         self.tree_hist = None
+        self.entry_busca_hist = None
+        self.combo_filtro_status_hist = None
+        self.var_status_hist = None
+        self.item_historico_selecionado = None
+        self.labels_resumo_hist = {}
+        self.lbl_hist_detalhe_nome = None
+        self.lbl_hist_detalhe_status = None
+        self.lbl_hist_detalhe_pasta = None
+        self.lbl_hist_detalhe_caminho = None
+        self.lbl_hist_detalhe_datas = None
+        self.txt_hist_eventos = None
         
         self.poly_coords = [] 
         self.drag_mode = "new"
@@ -647,9 +658,11 @@ class AssistenteTriagem:
             f.write(f"[{timestamp}] Arquivo: {nome_arq} | Caminho: {caminho_abs}\n")
             
         if caminho_abs in self.arquivos_processados:
-            self.arquivos_processados[caminho_abs]["status"] = "Indecifrável"
-            self.salvar_historico()
-            self.atualizar_treeview_historico() 
+            self.atualizar_status_arquivo(
+                caminho_abs,
+                "Indecifrável",
+                detalhes="Arquivo marcado manualmente como indecifrável ou com dúvida de leitura."
+            )
             
         self.lbl_foco.config(text=f"⚠️ {nome_arq} salvo nas notas de dúvida!", fg="#7f8c8d")
         messagebox.showinfo("Arquivo Separado", f"O arquivo '{nome_arq}' foi salvo no bloco de notas.\n\nO status dele no histórico também foi atualizado.")
@@ -1083,6 +1096,11 @@ class AssistenteTriagem:
         dados_historico["nome"] = novo_nome_completo
         dados_historico["pasta"] = self.obter_nome_pasta(novo_caminho)
         self.arquivos_processados[novo_caminho] = dados_historico
+        self.registrar_evento_historico(
+            novo_caminho,
+            "Arquivo renomeado",
+            f"Nome anterior: {nome_atual} | Novo nome: {novo_nome_completo}"
+        )
 
         novo_titulo = f"{self._icone_por_extensao(novo_caminho)} {novo_nome_completo[:12]}..."
         for widget_id, dados in self.abas_abertas.items():
@@ -1363,6 +1381,11 @@ class AssistenteTriagem:
             self.campo_unidade.insert(0, os.path.splitext(nome_arquivo)[0].upper())
 
             if id_hist in self.arquivos_processados:
+                self.registrar_evento_historico(
+                    id_hist,
+                    "Arquivo aberto para análise",
+                    "O arquivo foi aberto novamente no Estúdio."
+                )
                 status_arq = self.arquivos_processados[id_hist]["status"]
                 if status_arq == "Concluído": self.lbl_foco.config(text=f"✅ {nome_arquivo} (Já Concluído)", fg="#27ae60")
                 elif status_arq == "Parei nesse": self.lbl_foco.config(text=f"🛑 Retomando: {nome_arquivo} (Parei neste)", fg="#c0392b")
@@ -1698,9 +1721,11 @@ class AssistenteTriagem:
                 wb.save(arq)
                 
                 if self.id_historico_atual and self.id_historico_atual in self.arquivos_processados:
-                    self.arquivos_processados[self.id_historico_atual]["status"] = "Concluído"
-                    self.salvar_historico()
-                    self.atualizar_treeview_historico() 
+                    self.atualizar_status_arquivo(
+                        self.id_historico_atual,
+                        "Concluído",
+                        detalhes=f"Linha {self.linha_em_edicao} atualizada na aba '{aba}' da planilha Master."
+                    )
                 
                 self.root.attributes('-topmost', False)
                 messagebox.showinfo("Sucesso", f"✅ Linha {self.linha_em_edicao} atualizada com sucesso na Aba '{aba}'!")
@@ -1743,9 +1768,11 @@ class AssistenteTriagem:
             
             if self.id_historico_atual:
                 if self.id_historico_atual in self.arquivos_processados:
-                    self.arquivos_processados[self.id_historico_atual]["status"] = "Concluído"
-                    self.salvar_historico()
-                    self.atualizar_treeview_historico() 
+                    self.atualizar_status_arquivo(
+                        self.id_historico_atual,
+                        "Concluído",
+                        detalhes=f"Nova devolutiva registrada na aba '{aba}' da planilha Master."
+                    )
                     self.lbl_foco.config(text=f"✅ Salvo e Concluído!", fg="#27ae60")
             
             self.root.attributes('-topmost', False)
@@ -1785,81 +1812,444 @@ class AssistenteTriagem:
             self.entry_arquivo_saida.insert(0, caminho)
             self.salvar_config() 
 
+    def _agora_historico(self):
+        """Retorna data/hora local com fuso para registrar movimentações."""
+        return datetime.now().astimezone().isoformat(timespec="seconds")
+
+    def _formatar_data_historico(self, valor):
+        if not valor:
+            return "Não registrado"
+        try:
+            data = datetime.fromisoformat(str(valor))
+            return data.strftime("%d/%m/%Y às %H:%M")
+        except (TypeError, ValueError):
+            return str(valor)
+
     def carregar_historico(self):
+        """Carrega o formato atual e mantém compatibilidade com os registros antigos."""
         self.arquivos_processados = {}
-        if os.path.exists(self.arquivo_historico):
-            try:
-                with open(self.arquivo_historico, "r", encoding="utf-8") as f:
-                    conteudo = json.load(f)
-                    for k, v in conteudo.items():
-                        if isinstance(v, dict): 
-                            if not k.startswith("PASTA_MANUAL"):
-                                v["pasta"] = self.obter_nome_pasta(k)
-                            self.arquivos_processados[k] = v
-                        else: 
-                            self.arquivos_processados[k] = {"nome": os.path.basename(k), "pasta": self.obter_nome_pasta(k), "status": v}
-            except: pass
+        if not os.path.exists(self.arquivo_historico):
+            return
+
+        try:
+            with open(self.arquivo_historico, "r", encoding="utf-8") as f:
+                conteudo = json.load(f)
+
+            if not isinstance(conteudo, dict):
+                raise ValueError("O arquivo de histórico não contém uma lista de registros válida.")
+
+            for chave, valor in conteudo.items():
+                if isinstance(valor, dict):
+                    dados = dict(valor)
+                else:
+                    # Compatibilidade com versões antigas que salvavam apenas o status.
+                    dados = {
+                        "nome": os.path.basename(chave),
+                        "pasta": self.obter_nome_pasta(chave),
+                        "status": str(valor)
+                    }
+
+                eh_pasta_manual = str(chave).startswith("PASTA_MANUAL")
+                dados.setdefault("nome", os.path.basename(chave))
+                dados.setdefault("status", "Em andamento")
+                if not eh_pasta_manual:
+                    dados["pasta"] = self.obter_nome_pasta(chave)
+                else:
+                    dados.setdefault("pasta", "--- FECHAMENTO ---")
+
+                # Registros antigos não possuem linha do tempo. Mantemos a lista vazia
+                # para não atribuir datas fictícias às atividades passadas.
+                if not isinstance(dados.get("eventos"), list):
+                    dados["eventos"] = []
+
+                self.arquivos_processados[chave] = dados
+
+        except Exception as e:
+            messagebox.showerror(
+                "Erro ao carregar histórico",
+                f"Não foi possível ler o arquivo de histórico:\n\n{e}\n\n"
+                "O arquivo original foi preservado. Verifique se o JSON não foi alterado manualmente."
+            )
 
     def salvar_historico(self):
+        """Salva o histórico de forma atômica para reduzir o risco de corrupção."""
+        caminho_temporario = None
         try:
-            with open(self.arquivo_historico, "w", encoding="utf-8") as f:
+            caminho_absoluto = os.path.abspath(self.arquivo_historico)
+            pasta_destino = os.path.dirname(caminho_absoluto) or os.getcwd()
+            os.makedirs(pasta_destino, exist_ok=True)
+
+            descritor, caminho_temporario = tempfile.mkstemp(
+                prefix="historico_",
+                suffix=".tmp",
+                dir=pasta_destino
+            )
+            with os.fdopen(descritor, "w", encoding="utf-8") as f:
                 json.dump(self.arquivos_processados, f, ensure_ascii=False, indent=4)
-        except: pass
+                f.flush()
+                os.fsync(f.fileno())
+
+            os.replace(caminho_temporario, caminho_absoluto)
+            caminho_temporario = None
+            return True
+
+        except Exception as e:
+            messagebox.showerror(
+                "Erro ao salvar histórico",
+                f"Não foi possível salvar o histórico.\n\nDetalhe: {e}"
+            )
+            return False
+        finally:
+            if caminho_temporario and os.path.exists(caminho_temporario):
+                try:
+                    os.remove(caminho_temporario)
+                except OSError:
+                    pass
+
+    def registrar_evento_historico(self, id_historico, acao, detalhes=""):
+        """Acrescenta uma movimentação ao histórico sem apagar as anteriores."""
+        dados = self.arquivos_processados.get(id_historico)
+        if not dados:
+            return False
+
+        agora = self._agora_historico()
+        dados.setdefault("eventos", [])
+        if not isinstance(dados["eventos"], list):
+            dados["eventos"] = []
+
+        evento = {
+            "data": agora,
+            "acao": str(acao).strip(),
+            "detalhes": str(detalhes).strip()
+        }
+        dados["eventos"].append(evento)
+        dados.setdefault("criado_em", agora)
+        dados["atualizado_em"] = agora
+
+        salvo = self.salvar_historico()
+        if salvo:
+            self.atualizar_treeview_historico()
+            self.atualizar_detalhes_historico()
+        return salvo
+
+    def atualizar_status_arquivo(self, id_historico, novo_status, detalhes=""):
+        """Atualiza o status e registra a transição na linha do tempo."""
+        dados = self.arquivos_processados.get(id_historico)
+        if not dados:
+            return False
+
+        status_anterior = dados.get("status", "Sem status")
+        if status_anterior == novo_status:
+            return False
+
+        dados["status"] = novo_status
+        texto_detalhe = detalhes or (
+            f"Status alterado de '{status_anterior}' para '{novo_status}'."
+        )
+        return self.registrar_evento_historico(
+            id_historico,
+            "Status alterado",
+            texto_detalhe
+        )
 
     def adicionar_ao_historico(self, id_historico, nome, pasta):
-        if id_historico and id_historico not in self.arquivos_processados:
-            self.arquivos_processados[id_historico] = {"nome": nome, "pasta": pasta, "status": "Em andamento"}
-            self.salvar_historico()
-            self.atualizar_treeview_historico()
+        if not id_historico:
+            return
+        if id_historico not in self.arquivos_processados:
+            self.arquivos_processados[id_historico] = {
+                "nome": nome,
+                "pasta": pasta,
+                "status": "Em andamento",
+                "eventos": []
+            }
+            self.registrar_evento_historico(
+                id_historico,
+                "Arquivo registrado",
+                "Primeira abertura deste arquivo no Estúdio."
+            )
 
     def adicionar_mes_manual(self):
         parent = self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
-        mes = simpledialog.askstring("Fechamento de Pasta/Mês", "Digite o Mês/Ano ou a Pasta para concluir:\n(Ex: JANEIRO 2024)", parent=parent)
-        if mes:
-            id_mes = f"PASTA_MANUAL_{mes.strip().upper()}"
-            if id_mes not in self.arquivos_processados:
-                self.arquivos_processados[id_mes] = {"nome": f"📁 {mes.strip().upper()}", "pasta": "--- FECHAMENTO ---", "status": "Concluído"}
-                self.salvar_historico()
-                self.atualizar_treeview_historico()
+        mes = simpledialog.askstring(
+            "Adicionar referência",
+            "Digite o mês/ano ou nome da pasta para acompanhar:\n\nExemplo: JANEIRO 2027",
+            parent=parent
+        )
+        if not mes or not mes.strip():
+            return
+
+        nome = mes.strip().upper()
+        id_mes = f"PASTA_MANUAL_{nome}"
+        if id_mes in self.arquivos_processados:
+            messagebox.showinfo("Já cadastrado", f"A referência '{nome}' já existe no histórico.", parent=parent)
+            return
+
+        self.arquivos_processados[id_mes] = {
+            "nome": f"📁 {nome}",
+            "pasta": "--- REFERÊNCIAS MANUAIS ---",
+            "status": "Concluído",
+            "eventos": []
+        }
+        self.registrar_evento_historico(
+            id_mes,
+            "Referência criada",
+            "Referência manual adicionada para organização do acompanhamento."
+        )
 
     def copiar_nao_encontrados(self):
+        status_pendentes = {"Parei nesse", "Não encontrado", "Indecifrável"}
         pendentes = []
-        for path, dados in self.arquivos_processados.items():
-            if dados.get("status") in ["Não encontrado", "Indecifrável"]:
-                pendentes.append(f"• Status: {dados['status'].upper()} | Pasta: {dados['pasta']} | Arquivo: {dados['nome']}")
-                
+        for caminho, dados in self.arquivos_processados.items():
+            if caminho.startswith("PASTA_MANUAL"):
+                continue
+            if dados.get("status") in status_pendentes:
+                pendentes.append(
+                    f"• {dados.get('nome', os.path.basename(caminho))} | "
+                    f"Status: {dados.get('status', 'Sem status')} | "
+                    f"Local: {dados.get('pasta', 'Não informado')} | "
+                    f"Caminho: {caminho}"
+                )
+
         if not pendentes:
-            messagebox.showinfo("Aviso", "Excelente! Não há arquivos pendentes ou indecifráveis.")
+            messagebox.showinfo("Sem pendências", "Não há arquivos parados, não encontrados ou indecifráveis.")
             return
-            
-        texto_copiar = "🚨 ARQUIVOS PENDENTES / INDECIFRÁVEIS PARA REVISÃO:\n\n" + "\n".join(pendentes)
+
+        texto = "ARQUIVOS QUE PRECISAM DE ATENÇÃO\n\n" + "\n".join(pendentes)
         self.root.clipboard_clear()
-        self.root.clipboard_append(texto_copiar)
-        messagebox.showinfo("Sucesso", "A lista foi copiada para a área de transferência!\n\nCole (Ctrl+V) no WhatsApp ou E-mail para enviar.")
+        self.root.clipboard_append(texto)
+        messagebox.showinfo("Lista copiada", f"{len(pendentes)} arquivo(s) copiado(s) para a área de transferência.")
 
     def atualizar_treeview_historico(self):
-        if not self.tree_hist or not self.tree_hist.winfo_exists(): return
-            
-        pastas_abertas = []
-        for item in self.tree_hist.get_children():
-            if self.tree_hist.item(item, "open"): pastas_abertas.append(item)
-                
-        for item in self.tree_hist.get_children(): self.tree_hist.delete(item)
-            
-        pastas = set(d["pasta"] for d in self.arquivos_processados.values())
-        for pasta in sorted(pastas):
-            pasta_id = f"PASTA_{pasta}"
-            is_open = pasta_id in pastas_abertas
-            self.tree_hist.insert("", tk.END, iid=pasta_id, text=f" 📁 {pasta}", values=("",), tags=("pasta",), open=is_open)
+        if not self.tree_hist or not self.tree_hist.winfo_exists():
+            return
 
-        for caminho_abs, dados in sorted(self.arquivos_processados.items(), key=lambda x: x[1]["nome"]):
-            pasta_id = f"PASTA_{dados['pasta']}"
-            icone = "📄 "
-            nome_arq = dados["nome"]
-            if nome_arq.lower().endswith(('.png', '.jpg', '.jpeg')): icone = "🖼️ "
-            elif nome_arq.lower().endswith(('.xls', '.xlsx', '.csv', '.doc')): icone = "📊 "
-            elif nome_arq.startswith("📌") or nome_arq.startswith("📁"): icone = "" 
-            self.tree_hist.insert(pasta_id, tk.END, iid=caminho_abs, text=f"{icone}{nome_arq}", values=(dados["status"],), tags=(dados["status"],))
+        busca = self.entry_busca_hist.get().strip().casefold() if self.entry_busca_hist else ""
+        filtro = self.combo_filtro_status_hist.get() if self.combo_filtro_status_hist else "Todos os status"
+        selecionado_anterior = self.item_historico_selecionado
+
+        registros = list(self.arquivos_processados.items())
+        total_arquivos = [
+            (chave, dados) for chave, dados in registros
+            if not str(chave).startswith("PASTA_MANUAL")
+        ]
+        concluidos = sum(1 for _, d in total_arquivos if d.get("status") == "Concluído")
+        andamento = sum(1 for _, d in total_arquivos if d.get("status") == "Em andamento")
+        revisar = sum(
+            1 for _, d in total_arquivos
+            if d.get("status") in {"Parei nesse", "Não encontrado", "Indecifrável"}
+        )
+
+        for chave, quantidade in {
+            "total": len(total_arquivos),
+            "concluidos": concluidos,
+            "andamento": andamento,
+            "revisar": revisar
+        }.items():
+            label = self.labels_resumo_hist.get(chave)
+            if label and label.winfo_exists():
+                label.config(text=str(quantidade))
+
+        for item in self.tree_hist.get_children():
+            self.tree_hist.delete(item)
+
+        registros_ordenados = sorted(
+            registros,
+            key=lambda item: (
+                item[1].get("atualizado_em", ""),
+                str(item[1].get("nome", "")).casefold()
+            ),
+            reverse=True
+        )
+
+        visiveis = set()
+        for chave, dados in registros_ordenados:
+            nome = str(dados.get("nome", os.path.basename(chave)))
+            pasta = str(dados.get("pasta", ""))
+            status = str(dados.get("status", "Sem status"))
+            caminho = "" if str(chave).startswith("PASTA_MANUAL") else str(chave)
+            ultima = dados.get("eventos", [])
+            ultima_acao = ultima[-1].get("acao", "Movimentação não registrada") if ultima else "Histórico anterior"
+            data_atualizacao = self._formatar_data_historico(dados.get("atualizado_em"))
+
+            texto_busca = f"{nome} {pasta} {caminho} {status}".casefold()
+            if busca and busca not in texto_busca:
+                continue
+            if filtro != "Todos os status" and status != filtro:
+                continue
+
+            tags = (status,) if status in {
+                "Concluído", "Em andamento", "Parei nesse", "Não encontrado", "Indecifrável"
+            } else ("Sem status",)
+
+            self.tree_hist.insert(
+                "",
+                tk.END,
+                iid=chave,
+                values=(nome, pasta, status, data_atualizacao, ultima_acao),
+                tags=tags
+            )
+            visiveis.add(chave)
+
+        if selecionado_anterior in visiveis:
+            self.tree_hist.selection_set(selecionado_anterior)
+            self.tree_hist.focus(selecionado_anterior)
+        else:
+            self.item_historico_selecionado = None
+            self.atualizar_detalhes_historico()
+
+        total_visivel = len(visiveis)
+        if hasattr(self, "lbl_resultado_hist") and self.lbl_resultado_hist.winfo_exists():
+            self.lbl_resultado_hist.config(text=f"{total_visivel} registro(s) exibido(s)")
+
+    def atualizar_detalhes_historico(self, event=None):
+        if not self.txt_hist_eventos or not self.txt_hist_eventos.winfo_exists():
+            return
+
+        selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
+        chave = selecao[0] if selecao else self.item_historico_selecionado
+        dados = self.arquivos_processados.get(chave) if chave else None
+
+        self.txt_hist_eventos.config(state=tk.NORMAL)
+        self.txt_hist_eventos.delete("1.0", tk.END)
+
+        if not dados:
+            self.item_historico_selecionado = None
+            self.lbl_hist_detalhe_nome.config(text="Selecione um registro")
+            self.lbl_hist_detalhe_status.config(text="STATUS: —", bg="#ecf0f1", fg="#566573")
+            self.lbl_hist_detalhe_pasta.config(text="Local: —")
+            self.lbl_hist_detalhe_caminho.config(text="Caminho: —")
+            self.lbl_hist_detalhe_datas.config(text="Datas: —")
+            self.txt_hist_eventos.insert(
+                tk.END,
+                "Selecione um arquivo na lista para consultar os detalhes e as movimentações."
+            )
+            self.txt_hist_eventos.config(state=tk.DISABLED)
+            return
+
+        self.item_historico_selecionado = chave
+        nome = dados.get("nome", os.path.basename(chave))
+        status = dados.get("status", "Sem status")
+        pasta = dados.get("pasta", "Não informado")
+        eh_manual = str(chave).startswith("PASTA_MANUAL")
+        caminho = "Referência manual (não é um arquivo físico)" if eh_manual else str(chave)
+
+        cores = {
+            "Concluído": ("#e8f6ef", "#196f3d"),
+            "Em andamento": ("#ebf5fb", "#21618c"),
+            "Parei nesse": ("#fef5e7", "#9c640c"),
+            "Não encontrado": ("#f5eef8", "#6c3483"),
+            "Indecifrável": ("#f2f3f4", "#626567")
+        }
+        fundo, texto = cores.get(status, ("#ecf0f1", "#566573"))
+
+        self.lbl_hist_detalhe_nome.config(text=nome)
+        self.lbl_hist_detalhe_status.config(text=f"STATUS: {status.upper()}", bg=fundo, fg=texto)
+        self.lbl_hist_detalhe_pasta.config(text=f"Local: {pasta}")
+        self.lbl_hist_detalhe_caminho.config(text=f"Caminho: {caminho}")
+        self.lbl_hist_detalhe_datas.config(
+            text=(
+                f"Cadastrado: {self._formatar_data_historico(dados.get('criado_em'))}\n"
+                f"Última atualização: {self._formatar_data_historico(dados.get('atualizado_em'))}"
+            )
+        )
+
+        eventos = dados.get("eventos", [])
+        if not eventos:
+            self.txt_hist_eventos.insert(
+                tk.END,
+                "Este registro veio de uma versão anterior do histórico.\n\n"
+                "Na versão antiga, o programa guardava somente o status atual. "
+                "Por isso, não existem datas ou movimentações anteriores disponíveis. "
+                "As próximas alterações serão registradas aqui."
+            )
+        else:
+            for evento in reversed(eventos):
+                data = self._formatar_data_historico(evento.get("data"))
+                acao = evento.get("acao", "Movimentação")
+                detalhes = evento.get("detalhes", "")
+                self.txt_hist_eventos.insert(tk.END, f"{data}\n")
+                self.txt_hist_eventos.insert(tk.END, f"{acao}\n", "acao")
+                if detalhes:
+                    self.txt_hist_eventos.insert(tk.END, f"{detalhes}\n")
+                self.txt_hist_eventos.insert(tk.END, "\n")
+
+        self.txt_hist_eventos.tag_configure("acao", font=("Segoe UI", 9, "bold"), foreground="#2c3e50")
+        self.txt_hist_eventos.config(state=tk.DISABLED)
+
+        if self.var_status_hist:
+            self.var_status_hist.set(status)
+
+    def abrir_item_historico(self):
+        selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
+        if not selecao:
+            messagebox.showwarning("Selecione um registro", "Escolha um arquivo na lista primeiro.", parent=self.janela_hist)
+            return
+
+        chave = selecao[0]
+        if str(chave).startswith("PASTA_MANUAL"):
+            messagebox.showinfo("Referência manual", "Este item é apenas uma referência de organização; não corresponde a um arquivo para abrir.", parent=self.janela_hist)
+            return
+        if not os.path.isfile(chave):
+            messagebox.showwarning(
+                "Arquivo indisponível",
+                "O registro foi mantido no histórico, mas o arquivo não está acessível neste momento.\n\n"
+                "Verifique se a unidade de rede está conectada ou se o arquivo foi movido.",
+                parent=self.janela_hist
+            )
+            return
+
+        self.abrir_arquivo_por_caminho(chave)
+        self.root.lift()
+
+    def aplicar_status_selecionado_historico(self):
+        selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
+        if not selecao:
+            messagebox.showwarning("Selecione um registro", "Escolha um arquivo antes de alterar o status.", parent=self.janela_hist)
+            return
+
+        chave = selecao[0]
+        if str(chave).startswith("PASTA_MANUAL"):
+            messagebox.showwarning("Referência manual", "O status das referências manuais não é alterado por este controle.", parent=self.janela_hist)
+            return
+
+        novo_status = self.var_status_hist.get() if self.var_status_hist else ""
+        if not novo_status:
+            return
+        atual = self.arquivos_processados.get(chave, {}).get("status")
+        if atual == novo_status:
+            messagebox.showinfo("Nenhuma alteração", "Este registro já possui esse status.", parent=self.janela_hist)
+            return
+
+        self.atualizar_status_arquivo(
+            chave,
+            novo_status,
+            detalhes=f"Status alterado manualmente de '{atual}' para '{novo_status}'."
+        )
+        self.atualizar_detalhes_historico()
+
+    def remover_registro_historico(self):
+        selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
+        if not selecao:
+            messagebox.showwarning("Selecione um registro", "Escolha o registro que deseja remover.", parent=self.janela_hist)
+            return
+
+        chave = selecao[0]
+        dados = self.arquivos_processados.get(chave, {})
+        nome = dados.get("nome", chave)
+        resposta = messagebox.askyesno(
+            "Remover do histórico",
+            f"Deseja remover apenas o registro de '{nome}' do histórico?\n\n"
+            "O arquivo original NÃO será apagado do computador ou da rede.",
+            parent=self.janela_hist
+        )
+        if not resposta:
+            return
+
+        self.arquivos_processados.pop(chave, None)
+        self.salvar_historico()
+        self.item_historico_selecionado = None
+        self.atualizar_treeview_historico()
+        self.atualizar_detalhes_historico()
 
     def mostrar_historico(self):
         if self.janela_hist and self.janela_hist.winfo_exists():
@@ -1868,99 +2258,285 @@ class AssistenteTriagem:
             return
 
         self.janela_hist = tk.Toplevel(self.root)
-        self.janela_hist.title("Gestor de Status: Diretórios e Arquivos")
-        self.janela_hist.geometry("900x600")
-        self.janela_hist.focus_force()
-        
-        frame_top_hist = tk.Frame(self.janela_hist)
-        frame_top_hist.pack(side=tk.TOP, fill=tk.X, padx=15, pady=10)
-        tk.Label(frame_top_hist, text="Árvore de Arquivos Processados:", font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
-        tk.Button(frame_top_hist, text="➕ Adicionar Mês/Pasta", bg="#8e44ad", fg="white", font=("Segoe UI", 9, "bold"), command=self.adicionar_mes_manual).pack(side=tk.RIGHT)
+        janela = self.janela_hist
+        janela.title("Histórico de processamento")
+        janela.geometry("1240x780")
+        janela.minsize(1020, 650)
+        janela.transient(self.root)
 
-        frame_bot = tk.Frame(self.janela_hist, pady=10)
-        frame_bot.pack(side=tk.BOTTOM, fill=tk.X, padx=15)
-        
-        colunas = ("status",)
-        self.tree_hist = ttk.Treeview(self.janela_hist, columns=colunas, height=12)
-        self.tree_hist.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=15, pady=5)
-        
-        self.tree_hist.heading("#0", text="📁 Pasta / 📄 Arquivo")
-        self.tree_hist.heading("status", text="Status Atual")
-        self.tree_hist.column("#0", width=650)
-        self.tree_hist.column("status", width=150, anchor="center")
-        
-        self.tree_hist.tag_configure("Concluído", foreground="#27ae60")
-        self.tree_hist.tag_configure("Parei nesse", foreground="#c0392b", font=("Segoe UI", 9, "bold"))
-        self.tree_hist.tag_configure("Em andamento", foreground="#2c3e50")
-        self.tree_hist.tag_configure("Não encontrado", foreground="#8e44ad", font=("Segoe UI", 9, "bold"))
-        self.tree_hist.tag_configure("Indecifrável", foreground="#7f8c8d", font=("Segoe UI", 9, "bold"))
-        self.tree_hist.tag_configure("pasta", font=("Segoe UI", 10, "bold"), background="#ecf0f1", foreground="#2980b9")
+        # Cabeçalho
+        topo = tk.Frame(janela, bg="#243447", padx=18, pady=14)
+        topo.pack(fill=tk.X)
+        tk.Label(
+            topo,
+            text="HISTÓRICO DE PROCESSAMENTO",
+            bg="#243447",
+            fg="white",
+            font=("Segoe UI", 15, "bold")
+        ).pack(side=tk.LEFT)
+        tk.Label(
+            topo,
+            text="Acompanhe arquivos, status e movimentações em um só lugar.",
+            bg="#243447",
+            fg="#d5dfe8",
+            font=("Segoe UI", 9)
+        ).pack(side=tk.LEFT, padx=18, pady=(4, 0))
 
+        # Indicadores gerais
+        frame_resumo = tk.Frame(janela, padx=14, pady=10, bg="#f4f6f7")
+        frame_resumo.pack(fill=tk.X)
+        definicoes_cards = [
+            ("total", "ARQUIVOS REGISTRADOS", "#34495e"),
+            ("concluidos", "CONCLUÍDOS", "#196f3d"),
+            ("andamento", "EM ANDAMENTO", "#21618c"),
+            ("revisar", "PRECISAM DE ATENÇÃO", "#9c640c")
+        ]
+        self.labels_resumo_hist = {}
+        for chave, titulo, cor in definicoes_cards:
+            card = tk.Frame(frame_resumo, bg="white", padx=12, pady=8, highlightbackground="#d5d8dc", highlightthickness=1)
+            card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+            tk.Label(card, text=titulo, bg="white", fg="#7b7d7d", font=("Segoe UI", 8, "bold")).pack(anchor="w")
+            valor = tk.Label(card, text="0", bg="white", fg=cor, font=("Segoe UI", 19, "bold"))
+            valor.pack(anchor="w")
+            self.labels_resumo_hist[chave] = valor
+
+        # Busca e filtro
+        frame_filtros = tk.Frame(janela, padx=16, pady=8, bg="white")
+        frame_filtros.pack(fill=tk.X)
+        tk.Label(frame_filtros, text="Buscar:", bg="white", fg="#34495e", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
+        self.entry_busca_hist = tk.Entry(frame_filtros, font=("Segoe UI", 10), width=38)
+        self.entry_busca_hist.pack(side=tk.LEFT, padx=(7, 14), ipady=4)
+        self.entry_busca_hist.bind("<KeyRelease>", lambda e: self.atualizar_treeview_historico())
+
+        tk.Label(frame_filtros, text="Status:", bg="white", fg="#34495e", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
+        self.combo_filtro_status_hist = ttk.Combobox(
+            frame_filtros,
+            values=["Todos os status", "Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
+            state="readonly",
+            width=20
+        )
+        self.combo_filtro_status_hist.set("Todos os status")
+        self.combo_filtro_status_hist.pack(side=tk.LEFT, padx=7)
+        self.combo_filtro_status_hist.bind("<<ComboboxSelected>>", lambda e: self.atualizar_treeview_historico())
+
+        self.lbl_resultado_hist = tk.Label(frame_filtros, text="", bg="white", fg="#7b7d7d", font=("Segoe UI", 9))
+        self.lbl_resultado_hist.pack(side=tk.LEFT, padx=10)
+
+        tk.Button(
+            frame_filtros,
+            text="➕ Adicionar referência",
+            bg="#6c3483",
+            fg="white",
+            relief=tk.FLAT,
+            padx=10,
+            pady=5,
+            command=self.adicionar_mes_manual
+        ).pack(side=tk.RIGHT, padx=3)
+        tk.Button(
+            frame_filtros,
+            text="📋 Copiar pendências",
+            bg="#d68910",
+            fg="white",
+            relief=tk.FLAT,
+            padx=10,
+            pady=5,
+            command=self.copiar_nao_encontrados
+        ).pack(side=tk.RIGHT, padx=3)
+
+        # Lista de registros e painel de detalhes
+        principal = ttk.PanedWindow(janela, orient=tk.HORIZONTAL)
+        principal.pack(fill=tk.BOTH, expand=True, padx=14, pady=(4, 12))
+
+        frame_lista = tk.LabelFrame(
+            principal,
+            text=" ARQUIVOS E REFERÊNCIAS ",
+            font=("Segoe UI", 9, "bold"),
+            padx=8,
+            pady=8
+        )
+        principal.add(frame_lista, weight=7)
+
+        colunas = ("arquivo", "pasta", "status", "atualizado", "movimentacao")
+        self.tree_hist = ttk.Treeview(
+            frame_lista,
+            columns=colunas,
+            show="headings",
+            selectmode="browse"
+        )
+        self.tree_hist.heading("arquivo", text="Arquivo / Referência")
+        self.tree_hist.heading("pasta", text="Pasta / Local")
+        self.tree_hist.heading("status", text="Status")
+        self.tree_hist.heading("atualizado", text="Última atualização")
+        self.tree_hist.heading("movimentacao", text="Última movimentação")
+        self.tree_hist.column("arquivo", width=245, minwidth=150, anchor="w")
+        self.tree_hist.column("pasta", width=175, minwidth=110, anchor="w")
+        self.tree_hist.column("status", width=112, minwidth=95, anchor="center")
+        self.tree_hist.column("atualizado", width=135, minwidth=115, anchor="center")
+        self.tree_hist.column("movimentacao", width=165, minwidth=120, anchor="w")
+
+        barra_y = ttk.Scrollbar(frame_lista, orient=tk.VERTICAL, command=self.tree_hist.yview)
+        barra_x = ttk.Scrollbar(frame_lista, orient=tk.HORIZONTAL, command=self.tree_hist.xview)
+        self.tree_hist.configure(yscrollcommand=barra_y.set, xscrollcommand=barra_x.set)
+        self.tree_hist.grid(row=0, column=0, sticky="nsew")
+        barra_y.grid(row=0, column=1, sticky="ns")
+        barra_x.grid(row=1, column=0, sticky="ew")
+        frame_lista.grid_rowconfigure(0, weight=1)
+        frame_lista.grid_columnconfigure(0, weight=1)
+
+        self.tree_hist.tag_configure("Concluído", foreground="#196f3d", background="#edf7f1")
+        self.tree_hist.tag_configure("Em andamento", foreground="#21618c")
+        self.tree_hist.tag_configure("Parei nesse", foreground="#9c640c", background="#fef9e7")
+        self.tree_hist.tag_configure("Não encontrado", foreground="#6c3483", background="#f5eef8")
+        self.tree_hist.tag_configure("Indecifrável", foreground="#626567", background="#f2f3f4")
+        self.tree_hist.tag_configure("Sem status", foreground="#566573")
+        self.tree_hist.bind("<<TreeviewSelect>>", self.atualizar_detalhes_historico)
+        self.tree_hist.bind("<Double-1>", lambda e: self.abrir_item_historico())
+
+        frame_detalhes = tk.LabelFrame(
+            principal,
+            text=" DETALHES DO REGISTRO ",
+            font=("Segoe UI", 9, "bold"),
+            padx=12,
+            pady=10
+        )
+        principal.add(frame_detalhes, weight=4)
+
+        self.lbl_hist_detalhe_nome = tk.Label(
+            frame_detalhes,
+            text="Selecione um registro",
+            font=("Segoe UI", 11, "bold"),
+            fg="#2c3e50",
+            wraplength=340,
+            justify=tk.LEFT
+        )
+        self.lbl_hist_detalhe_nome.pack(fill=tk.X, anchor="w", pady=(2, 8))
+
+        self.lbl_hist_detalhe_status = tk.Label(
+            frame_detalhes,
+            text="STATUS: —",
+            bg="#ecf0f1",
+            fg="#566573",
+            font=("Segoe UI", 9, "bold"),
+            padx=9,
+            pady=5
+        )
+        self.lbl_hist_detalhe_status.pack(anchor="w", pady=(0, 8))
+
+        self.lbl_hist_detalhe_pasta = tk.Label(
+            frame_detalhes,
+            text="Local: —",
+            font=("Segoe UI", 9),
+            fg="#566573",
+            wraplength=340,
+            justify=tk.LEFT
+        )
+        self.lbl_hist_detalhe_pasta.pack(fill=tk.X, anchor="w", pady=2)
+
+        self.lbl_hist_detalhe_caminho = tk.Label(
+            frame_detalhes,
+            text="Caminho: —",
+            font=("Segoe UI", 8),
+            fg="#7b7d7d",
+            wraplength=340,
+            justify=tk.LEFT
+        )
+        self.lbl_hist_detalhe_caminho.pack(fill=tk.X, anchor="w", pady=2)
+
+        self.lbl_hist_detalhe_datas = tk.Label(
+            frame_detalhes,
+            text="Datas: —",
+            font=("Segoe UI", 8),
+            fg="#7b7d7d",
+            justify=tk.LEFT
+        )
+        self.lbl_hist_detalhe_datas.pack(fill=tk.X, anchor="w", pady=(5, 10))
+
+        frame_abrir = tk.Frame(frame_detalhes)
+        frame_abrir.pack(fill=tk.X, pady=(0, 9))
+        tk.Button(
+            frame_abrir,
+            text="📂 Abrir arquivo",
+            bg="#2874a6",
+            fg="white",
+            relief=tk.FLAT,
+            padx=10,
+            pady=6,
+            command=self.abrir_item_historico
+        ).pack(side=tk.LEFT)
+
+        ttk.Separator(frame_detalhes, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=7)
+        tk.Label(
+            frame_detalhes,
+            text="LINHA DO TEMPO",
+            font=("Segoe UI", 9, "bold"),
+            fg="#34495e"
+        ).pack(anchor="w", pady=(2, 5))
+
+        self.txt_hist_eventos = scrolledtext.ScrolledText(
+            frame_detalhes,
+            wrap=tk.WORD,
+            font=("Segoe UI", 9),
+            height=12,
+            bg="#fbfcfc",
+            fg="#2c3e50",
+            padx=8,
+            pady=6
+        )
+        self.txt_hist_eventos.pack(fill=tk.BOTH, expand=True)
+
+        frame_status = tk.Frame(frame_detalhes)
+        frame_status.pack(fill=tk.X, pady=(9, 4))
+        tk.Label(frame_status, text="Alterar status:", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        self.var_status_hist = tk.StringVar(value="Em andamento")
+        combo_status = ttk.Combobox(
+            frame_status,
+            textvariable=self.var_status_hist,
+            values=["Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
+            state="readonly"
+        )
+        combo_status.pack(fill=tk.X, pady=(4, 5))
+        tk.Button(
+            frame_status,
+            text="Aplicar alteração",
+            bg="#2874a6",
+            fg="white",
+            relief=tk.FLAT,
+            padx=10,
+            pady=6,
+            command=self.aplicar_status_selecionado_historico
+        ).pack(fill=tk.X)
+
+        tk.Button(
+            frame_detalhes,
+            text="Remover apenas do histórico",
+            bg="#f4f6f7",
+            fg="#922b21",
+            relief=tk.FLAT,
+            padx=8,
+            pady=5,
+            command=self.remover_registro_historico
+        ).pack(fill=tk.X, pady=(8, 0))
+
+        def fechar_janela():
+            if janela.winfo_exists():
+                janela.destroy()
+            self.janela_hist = None
+            self.tree_hist = None
+            self.entry_busca_hist = None
+            self.combo_filtro_status_hist = None
+            self.var_status_hist = None
+            self.item_historico_selecionado = None
+            self.labels_resumo_hist = {}
+            self.lbl_hist_detalhe_nome = None
+            self.lbl_hist_detalhe_status = None
+            self.lbl_hist_detalhe_pasta = None
+            self.lbl_hist_detalhe_caminho = None
+            self.lbl_hist_detalhe_datas = None
+            self.txt_hist_eventos = None
+
+        janela.protocol("WM_DELETE_WINDOW", fechar_janela)
         self.atualizar_treeview_historico()
-
-        tk.Label(frame_bot, text="Alterar status:", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        
-        opcoes_status = ttk.Combobox(frame_bot, values=["Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"], state="readonly", width=16)
-        opcoes_status.pack(side=tk.LEFT, padx=10)
-        
-        def atualizar_status():
-            selecionado = self.tree_hist.selection()
-            if not selecionado: return
-            id_item = selecionado[0]
-            if id_item.startswith("PASTA_"):
-                messagebox.showwarning("Aviso", "Abra a pasta e selecione um arquivo específico para alterar o status.")
-                return
-            novo_status = opcoes_status.get()
-            if novo_status:
-                self.arquivos_processados[id_item]["status"] = novo_status
-                self.salvar_historico()
-                self.atualizar_treeview_historico()
-
-        def excluir_selecionado():
-            selecionado = self.tree_hist.selection()
-            if not selecionado:
-                messagebox.showwarning("Aviso", "Selecione um arquivo ou pasta na lista para excluir.")
-                return
-            id_item = selecionado[0]
-            
-            if id_item.startswith("PASTA_"):
-                pasta_nome = id_item.replace("PASTA_", "")
-                resposta = messagebox.askyesno("Excluir Pasta", f"Tem certeza que deseja excluir a pasta '{pasta_nome}' e TODOS os arquivos dela do histórico?")
-                if resposta:
-                    chaves_para_remover = [k for k, v in self.arquivos_processados.items() if v["pasta"] == pasta_nome]
-                    for k in chaves_para_remover: del self.arquivos_processados[k]
-                    self.salvar_historico()
-                    self.atualizar_treeview_historico()
-                return
-                
-            nome_arq = self.arquivos_processados[id_item]["nome"]
-            resposta = messagebox.askyesno("Confirmar Exclusão", f"Tem certeza que deseja remover '{nome_arq}' do histórico?")
-            if resposta:
-                del self.arquivos_processados[id_item]
-                self.salvar_historico()
-                self.atualizar_treeview_historico()
-                if self.id_historico_atual == id_item:
-                    self.lbl_foco.config(text=f"Lendo: {self.nome_arquivo_atual}", fg="#2980b9")
-
-        def abrir_selecionado():
-            selecionado = self.tree_hist.selection()
-            if not selecionado: return
-            id_item = selecionado[0]
-            if id_item.startswith("PASTA_"): return 
-            
-            try:
-                self.abrir_arquivo_por_caminho(id_item)
-                self.root.lift()
-            except Exception as e:
-                messagebox.showerror("Erro", f"Não foi possível abrir o arquivo.\nEle pode ter sido apagado, movido ou a rede está desconectada.\n\nDetalhe: {e}")
-
-        self.tree_hist.bind("<Double-1>", lambda e: abrir_selecionado())
-
-        tk.Button(frame_bot, text="Aplicar", bg="#3498db", fg="white", font=("Segoe UI", 9, "bold"), command=atualizar_status).pack(side=tk.LEFT)
-        tk.Button(frame_bot, text="🗑️ Excluir", bg="#e74c3c", fg="white", font=("Segoe UI", 9, "bold"), command=excluir_selecionado).pack(side=tk.LEFT, padx=10)
-        tk.Button(frame_bot, text="📂 Abrir Arquivo", bg="#2ecc71", fg="white", font=("Segoe UI", 9, "bold"), command=abrir_selecionado).pack(side=tk.LEFT, padx=10)
-        btn_relatorio = tk.Button(frame_bot, text="📋 Copiar Lista de Pendências", bg="#e67e22", fg="white", font=("Segoe UI", 9, "bold"), command=self.copiar_nao_encontrados)
-        btn_relatorio.pack(side=tk.RIGHT)
+        janela.focus_force()
 
     def executar_busca(self):
         self.lbl_resultado_busca.config(text="")
