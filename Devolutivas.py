@@ -255,9 +255,10 @@ class AssistenteTriagem:
             pass
 
         try:
-            if self.janela_hist and self.janela_hist.winfo_exists():
-                if self.janela_hist.focus_displayof():
-                    return self.janela_hist
+            for filha in self.root.winfo_children():
+                if isinstance(filha, tk.Toplevel) and filha.winfo_exists():
+                    if filha.focus_displayof():
+                        return filha
         except tk.TclError:
             pass
 
@@ -1046,7 +1047,7 @@ class AssistenteTriagem:
             "Renomear arquivo",
             f"Digite o novo nome do arquivo (a extensão {extensao} será mantida):",
             initialvalue=nome_base,
-            parent=self.root
+            parent=self.janela_dialogo_ativa()
         )
         if novo_nome is None:
             return
@@ -1179,10 +1180,14 @@ class AssistenteTriagem:
                 try:
                     self.notebook.select(widget_id)
                     if dados.get("tipo") == "externo":
-                        try: os.startfile(caminho_windows)
-                        except:
+                        try:
+                            os.startfile(caminho_windows)
+                        except Exception:
                             import subprocess
                             subprocess.Popen(['start', '', f'"{caminho_windows}"'], shell=True)
+                        self.root.lower()
+                    else:
+                        self.root.lift()
                     return
                 except: pass
 
@@ -1416,7 +1421,9 @@ class AssistenteTriagem:
                 self.lbl_foco.config(text=f"Lendo: {nome_arquivo}", fg="#2980b9")
                 self.adicionar_ao_historico(id_hist, nome_arquivo, pasta_pai)
                 
-            if extensao not in ['xlsx', 'xls', 'csv', 'doc']:
+            if extensao in ['xlsx', 'xls', 'csv', 'doc']:
+                self.root.lower()
+            else:
                 self.root.lift()
 
         except Exception as e:
@@ -2397,7 +2404,11 @@ class AssistenteTriagem:
                     "Em andamento",
                     detalhes="Arquivo aberto a partir da fila de trabalho."
                 )
-        self.root.lift()
+        extensao = os.path.splitext(chave)[1].lower()
+        if extensao not in {".xlsx", ".xls", ".csv", ".doc"}:
+            self.root.lift()
+        else:
+            self.root.lower()
 
     def aplicar_status_selecionado_historico(self):
         selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
