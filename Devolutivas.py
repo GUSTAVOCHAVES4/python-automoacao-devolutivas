@@ -131,9 +131,6 @@ class AssistenteTriagem:
         
         self.carregar_config()
         self.carregar_historico()
-
-        self.root.attributes('-topmost', True)
-
         # ==============================================================================
         # TOPO (CONTROLES E CONFIGURAÇÕES)
         # ==============================================================================
@@ -245,9 +242,26 @@ class AssistenteTriagem:
         btn_indecifravel = tk.Button(frame_botoes, text="❓ Marcar Arquivo como Indecifrável/Dúvida", bg="#7f8c8d", fg="white", font=("Segoe UI", 9, "bold"), command=self.marcar_indecifravel)
         btn_indecifravel.pack(fill=tk.X, pady=(0, 5))
 
-        self.var_topmost = tk.BooleanVar(value=True)
-        chk_topmost = tk.Checkbutton(frame_dir, text="Manter Estúdio sempre por cima das janelas", variable=self.var_topmost, command=self.toggle_topmost, font=("Segoe UI", 9))
-        chk_topmost.pack(pady=(2,0))
+
+    def janela_dialogo_ativa(self):
+        """Retorna a janela Tk em uso para ancorar diálogos no local correto."""
+        try:
+            widget_focado = self.root.focus_get()
+            if widget_focado:
+                janela = widget_focado.winfo_toplevel()
+                if janela and janela.winfo_exists():
+                    return janela
+        except (tk.TclError, AttributeError):
+            pass
+
+        try:
+            if self.janela_hist and self.janela_hist.winfo_exists():
+                if self.janela_hist.focus_displayof():
+                    return self.janela_hist
+        except tk.TclError:
+            pass
+
+        return self.root
 
     # ==============================================================================
     # ⚖️ COMPARADOR DE PLANILHAS BLINDADO (FIM DOS TRAVAMENTOS E ESCONDIDOS)
@@ -256,7 +270,9 @@ class AssistenteTriagem:
         janela_comp = tk.Toplevel(self.root)
         janela_comp.title("⚖️ Comparador Inteligente de Planilhas")
         janela_comp.geometry("1050x550")
-        # Removi o attributes('-topmost') para garantir que os popups de erro nunca se escondam atrás dele!
+        janela_comp.transient(self.root)
+        janela_comp.lift()
+        janela_comp.focus_force()
         
         frame_top = tk.Frame(janela_comp, bg="#2c3e50", pady=15, padx=15)
         frame_top.pack(side=tk.TOP, fill=tk.X)
@@ -508,13 +524,13 @@ class AssistenteTriagem:
         
         if not arq.endswith('.xlsx'): arq += '.xlsx'
         if not os.path.exists(arq):
-            messagebox.showwarning("Aviso", "A Planilha Master ainda não existe. Salve alguma reclamação primeiro antes de buscar.")
+            messagebox.showwarning("Aviso", "A Planilha Master ainda não existe. Salve alguma reclamação primeiro antes de buscar.", parent=self.janela_dialogo_ativa())
             return
             
         try:
             wb = load_workbook(arq, data_only=True)
             if aba not in wb.sheetnames:
-                messagebox.showwarning("Aviso", f"A aba '{aba}' ainda não existe na planilha.")
+                messagebox.showwarning("Aviso", f"A aba '{aba}' ainda não existe na planilha.", parent=self.janela_dialogo_ativa())
                 return
             ws = wb[aba]
             
@@ -532,12 +548,15 @@ class AssistenteTriagem:
                 dados_master.append((i, mes, unid, quem, assunto, resol))
                 
         except Exception as e:
-            messagebox.showerror("Erro", f"Falha ao ler planilha. Ela está aberta no Excel?\n\n{e}")
+            messagebox.showerror("Erro", f"Falha ao ler planilha. Ela está aberta no Excel?\n\n{e}", parent=self.janela_dialogo_ativa())
             return
             
         janela_busca = tk.Toplevel(self.root)
         janela_busca.title("Buscar Reclamação na Planilha")
         janela_busca.geometry("1000x600")
+        janela_busca.transient(self.root)
+        janela_busca.lift()
+        janela_busca.focus_force()
         
         frame_top = tk.Frame(janela_busca, pady=10, padx=15)
         frame_top.pack(fill=tk.X)
@@ -647,7 +666,7 @@ class AssistenteTriagem:
     def marcar_indecifravel(self):
         id_aba = self.notebook.select()
         if not id_aba or not self.id_historico_atual:
-            messagebox.showwarning("Aviso", "Não há nenhum arquivo aberto no momento para ser marcado.")
+            messagebox.showwarning("Aviso", "Não há nenhum arquivo aberto no momento para ser marcado.", parent=self.janela_dialogo_ativa())
             return
             
         caminho_abs = self.id_historico_atual
@@ -665,7 +684,7 @@ class AssistenteTriagem:
             )
             
         self.lbl_foco.config(text=f"⚠️ {nome_arq} salvo nas notas de dúvida!", fg="#7f8c8d")
-        messagebox.showinfo("Arquivo Separado", f"O arquivo '{nome_arq}' foi salvo no bloco de notas.\n\nO status dele no histórico também foi atualizado.")
+        messagebox.showinfo("Arquivo Separado", f"O arquivo '{nome_arq}' foi salvo no bloco de notas.\n\nO status dele no histórico também foi atualizado.", parent=self.janela_dialogo_ativa())
 
     # ==============================================================================
     # 🎨 DESENHO E LÓGICA DO POLÍGONO INTELIGENTE
@@ -742,18 +761,18 @@ class AssistenteTriagem:
     # ==============================================================================
     def gerenciar_paginas_pdf(self):
         if not HAS_PDF_VISION:
-            messagebox.showwarning("Recurso indisponível", "O gerenciamento de páginas exige PyMuPDF. Instale com: pip install pymupdf")
+            messagebox.showwarning("Recurso indisponível", "O gerenciamento de páginas exige PyMuPDF. Instale com: pip install pymupdf", parent=self.janela_dialogo_ativa())
             return
 
         id_aba = self.notebook.select()
         dados_aba = self.abas_abertas.get(id_aba)
         if not dados_aba or os.path.splitext(dados_aba.get("id_hist", ""))[1].lower() != ".pdf":
-            messagebox.showwarning("PDF não selecionado", "Abra um arquivo PDF para gerenciar as páginas.")
+            messagebox.showwarning("PDF não selecionado", "Abra um arquivo PDF para gerenciar as páginas.", parent=self.janela_dialogo_ativa())
             return
 
         caminho = dados_aba.get("id_hist", "")
         if not os.path.isfile(caminho):
-            messagebox.showerror("Arquivo não encontrado", "Não foi possível localizar o PDF aberto.")
+            messagebox.showerror("Arquivo não encontrado", "Não foi possível localizar o PDF aberto.", parent=self.janela_dialogo_ativa())
             return
 
         try:
@@ -768,11 +787,11 @@ class AssistenteTriagem:
                         resumo = "Página digitalizada ou sem texto selecionável"
                     descricoes.append(f"Página {indice + 1:03d}  |  {resumo}")
         except Exception as e:
-            messagebox.showerror("Erro ao ler PDF", f"Não foi possível carregar as páginas.\n\nDetalhe: {e}")
+            messagebox.showerror("Erro ao ler PDF", f"Não foi possível carregar as páginas.\n\nDetalhe: {e}", parent=self.janela_dialogo_ativa())
             return
 
         if total_paginas == 0:
-            messagebox.showinfo("PDF vazio", "Este arquivo não possui páginas para gerenciar.")
+            messagebox.showinfo("PDF vazio", "Este arquivo não possui páginas para gerenciar.", parent=self.janela_dialogo_ativa())
             return
 
         janela = tk.Toplevel(self.root)
@@ -780,6 +799,8 @@ class AssistenteTriagem:
         janela.geometry("760x560")
         janela.minsize(620, 420)
         janela.transient(self.root)
+        janela.lift()
+        janela.focus_force()
         janela.grab_set()
 
         tk.Label(
@@ -1011,12 +1032,12 @@ class AssistenteTriagem:
         id_aba_atual = self.notebook.select()
         dados_aba = self.abas_abertas.get(id_aba_atual)
         if not dados_aba:
-            messagebox.showwarning("Nenhum arquivo aberto", "Selecione uma aba com arquivo aberto para renomear.")
+            messagebox.showwarning("Nenhum arquivo aberto", "Selecione uma aba com arquivo aberto para renomear.", parent=self.janela_dialogo_ativa())
             return
 
         caminho_atual = os.path.normpath(dados_aba.get("id_hist", ""))
         if not caminho_atual or not os.path.isfile(caminho_atual):
-            messagebox.showerror("Arquivo não encontrado", "Não foi possível localizar o arquivo para renomear.")
+            messagebox.showerror("Arquivo não encontrado", "Não foi possível localizar o arquivo para renomear.", parent=self.janela_dialogo_ativa())
             return
 
         nome_atual = os.path.basename(caminho_atual)
@@ -1032,12 +1053,12 @@ class AssistenteTriagem:
 
         novo_nome = novo_nome.strip()
         if not novo_nome or novo_nome in [".", ".."]:
-            messagebox.showwarning("Nome inválido", "Digite um nome válido para o arquivo.")
+            messagebox.showwarning("Nome inválido", "Digite um nome válido para o arquivo.", parent=self.janela_dialogo_ativa())
             return
 
         caracteres_invalidos = '<>:"/\\|?*'
         if any(caractere in novo_nome for caractere in caracteres_invalidos):
-            messagebox.showwarning("Nome inválido", "O nome não pode conter estes caracteres: <>:\"/\\|?*")
+            messagebox.showwarning("Nome inválido", "O nome não pode conter estes caracteres: <>:\"/\\|?*", parent=self.janela_dialogo_ativa())
             return
 
         nome_digitado, extensao_digitada = os.path.splitext(novo_nome)
@@ -1048,19 +1069,19 @@ class AssistenteTriagem:
                 messagebox.showwarning(
                     "Extensão preservada",
                     f"Este arquivo continuará com a extensão {extensao}. Digite apenas o novo nome, sem trocar o formato."
-                )
+                , parent=self.janela_dialogo_ativa())
                 return
 
         novo_nome = novo_nome.strip()
         if not novo_nome:
-            messagebox.showwarning("Nome inválido", "Digite um nome válido para o arquivo.")
+            messagebox.showwarning("Nome inválido", "Digite um nome válido para o arquivo.", parent=self.janela_dialogo_ativa())
             return
 
         novo_caminho = os.path.join(os.path.dirname(caminho_atual), novo_nome + extensao)
         if os.path.normcase(os.path.abspath(novo_caminho)) == os.path.normcase(os.path.abspath(caminho_atual)):
             return
         if os.path.exists(novo_caminho):
-            messagebox.showwarning("Arquivo já existe", f"Já existe um arquivo com este nome:\n\n{novo_caminho}")
+            messagebox.showwarning("Arquivo já existe", f"Já existe um arquivo com este nome:\n\n{novo_caminho}", parent=self.janela_dialogo_ativa())
             return
 
         try:
@@ -1069,10 +1090,10 @@ class AssistenteTriagem:
             messagebox.showerror(
                 "Arquivo em uso",
                 "O Windows não permitiu renomear este arquivo. Feche-o em programas externos (Excel, Word ou leitor de PDF) e tente novamente."
-            )
+            , parent=self.janela_dialogo_ativa())
             return
         except OSError as e:
-            messagebox.showerror("Erro ao renomear", f"Não foi possível renomear o arquivo.\n\nDetalhe: {e}")
+            messagebox.showerror("Erro ao renomear", f"Não foi possível renomear o arquivo.\n\nDetalhe: {e}", parent=self.janela_dialogo_ativa())
             return
 
         novo_caminho = os.path.normpath(novo_caminho)
@@ -1127,7 +1148,7 @@ class AssistenteTriagem:
         except Exception:
             pass
 
-        messagebox.showinfo("Arquivo renomeado", f"O arquivo foi renomeado com sucesso:\n\n{novo_caminho}")
+        messagebox.showinfo("Arquivo renomeado", f"O arquivo foi renomeado com sucesso:\n\n{novo_caminho}", parent=self.janela_dialogo_ativa())
 
     # ==============================================================================
     # OBTENÇÃO DINÂMICA DO NOME DA PASTA E ABERTURA DE ARQUIVOS
@@ -1146,7 +1167,7 @@ class AssistenteTriagem:
             return "Raiz"
 
     def carregar_arquivo(self):
-        caminho = filedialog.askopenfilename(title="Selecione o Arquivo", filetypes=[("Arquivos Suportados", "*.pdf *.docx *.doc *.pptx *.xlsx *.xls *.csv *.png *.jpg *.jpeg")])
+        caminho = filedialog.askopenfilename(title="Selecione o Arquivo", filetypes=[("Arquivos Suportados", "*.pdf *.docx *.doc *.pptx *.xlsx *.xls *.csv *.png *.jpg *.jpeg")], parent=self.janela_dialogo_ativa())
         if caminho:
             self.abrir_arquivo_por_caminho(caminho)
 
@@ -1156,8 +1177,7 @@ class AssistenteTriagem:
         for widget_id, dados in self.abas_abertas.items():
             if dados.get("id_hist") == caminho_windows:
                 try:
-                    self.notebook.select(widget_id) 
-                    self.root.lift() 
+                    self.notebook.select(widget_id)
                     if dados.get("tipo") == "externo":
                         try: os.startfile(caminho_windows)
                         except:
@@ -1201,7 +1221,7 @@ class AssistenteTriagem:
         try:
             if id_hist in self.arquivos_processados:
                 status_arq = self.arquivos_processados[id_hist]["status"]
-                messagebox.showinfo("Arquivo Já Aberto", f"Você já abriu este arquivo anteriormente!\n\nArquivo: {nome_arquivo}\nStatus atual: {status_arq.upper()}")
+                messagebox.showinfo("Arquivo Já Aberto", f"Você já abriu este arquivo anteriormente!\n\nArquivo: {nome_arquivo}\nStatus atual: {status_arq.upper()}", parent=self.janela_dialogo_ativa())
 
             if extensao in ['xlsx', 'xls', 'csv', 'doc']:
                 lbl_instrucoes = tk.Label(nova_aba, 
@@ -1396,10 +1416,11 @@ class AssistenteTriagem:
                 self.lbl_foco.config(text=f"Lendo: {nome_arquivo}", fg="#2980b9")
                 self.adicionar_ao_historico(id_hist, nome_arquivo, pasta_pai)
                 
-            self.root.lift()
+            if extensao not in ['xlsx', 'xls', 'csv', 'doc']:
+                self.root.lift()
 
         except Exception as e:
-            messagebox.showerror("Erro de Carregamento", f"Falha ao abrir o arquivo:\n{e}")
+            messagebox.showerror("Erro de Carregamento", f"Falha ao abrir o arquivo:\n{e}", parent=self.janela_dialogo_ativa())
 
     # ==============================================================================
     # EXTRATOR OCR COM ALINHAMENTO E SUPORTE A WORD EXTERNO (WIN32COM)
@@ -1462,18 +1483,18 @@ class AssistenteTriagem:
                     self.lbl_foco.config(text="Extração Direta Concluída!", fg="#27ae60")
                     return texto_perfeito
                 except Exception as e:
-                    messagebox.showerror("Erro OCR", f"Erro no Tesseract:\n{e}")
+                    messagebox.showerror("Erro OCR", f"Erro no Tesseract:\n{e}", parent=self.janela_dialogo_ativa())
                     return ""
             
             try: return dados_aba["widget"].selection_get().strip()
             except: 
-                messagebox.showwarning("Aviso", "Desenhe o polígono em volta do texto inclinado antes de puxar.")
+                messagebox.showwarning("Aviso", "Desenhe o polígono em volta do texto inclinado antes de puxar.", parent=self.janela_dialogo_ativa())
                 return ""
 
         elif dados_aba["tipo"] == "texto":
             try: return dados_aba["widget"].selection_get().strip()
             except tk.TclError:
-                messagebox.showwarning("Seleção Vazia", "Selecione o texto na caixa da esquerda antes de puxar.")
+                messagebox.showwarning("Seleção Vazia", "Selecione o texto na caixa da esquerda antes de puxar.", parent=self.janela_dialogo_ativa())
                 return ""
 
     def puxar_para_simples(self, widget_destino):
@@ -1595,7 +1616,7 @@ class AssistenteTriagem:
         resolucao = self.campo_resolucao.get(1.0, tk.END).strip()
         
         if not assunto and not resolucao:
-            messagebox.showwarning("Aviso", "Preencha o Assunto ou a Resolução antes de guardar!")
+            messagebox.showwarning("Aviso", "Preencha o Assunto ou a Resolução antes de guardar!", parent=self.janela_dialogo_ativa())
             return
 
         if self.linha_em_edicao is not None:
@@ -1649,6 +1670,9 @@ class AssistenteTriagem:
         janela_aviso = tk.Toplevel(self.root)
         janela_aviso.title("⚠️ Atenção: Possível Reclamação Duplicada!")
         janela_aviso.geometry("680x380")
+        janela_aviso.transient(self.root)
+        janela_aviso.lift()
+        janela_aviso.focus_force()
         
         tk.Label(janela_aviso, text="🚨 Encontramos uma reclamação parecida já salva na planilha!", font=("Segoe UI", 12, "bold"), fg="#c0392b").pack(pady=10)
         
@@ -1674,7 +1698,7 @@ class AssistenteTriagem:
             if texto_clipboard:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(texto_clipboard)
-                messagebox.showinfo("Texto Copiado!", "O texto que você digitou nas caixas foi salvo na sua Área de Transferência!\n\nA linha antiga foi carregada para a tela. Agora é só você clicar no botão roxo '➕ JUNTAR' para colar a sua novidade sem apagar o que já estava lá.")
+                messagebox.showinfo("Texto Copiado!", "O texto que você digitou nas caixas foi salvo na sua Área de Transferência!\n\nA linha antiga foi carregada para a tela. Agora é só você clicar no botão roxo '➕ JUNTAR' para colar a sua novidade sem apagar o que já estava lá.", parent=self.janela_dialogo_ativa())
             
             self.entrar_modo_edicao(dados_match[:6]) 
             janela_aviso.destroy()
@@ -1726,17 +1750,11 @@ class AssistenteTriagem:
                         "Concluído",
                         detalhes=f"Linha {self.linha_em_edicao} atualizada na aba '{aba}' da planilha Master."
                     )
-                
-                self.root.attributes('-topmost', False)
-                messagebox.showinfo("Sucesso", f"✅ Linha {self.linha_em_edicao} atualizada com sucesso na Aba '{aba}'!")
-                self.root.attributes('-topmost', True)
-                
+                messagebox.showinfo("Sucesso", f"✅ Linha {self.linha_em_edicao} atualizada com sucesso na Aba '{aba}'!", parent=self.janela_dialogo_ativa())
                 self.sair_modo_edicao() 
                 
             except Exception as e:
-                self.root.attributes('-topmost', False)
-                messagebox.showerror("Erro", f"Erro ao atualizar linha.\nVerifique se a planilha '{arq}' está fechada no Excel.\n\nDetalhes: {e}")
-                self.root.attributes('-topmost', True)
+                messagebox.showerror("Erro", f"Erro ao atualizar linha.\nVerifique se a planilha '{arq}' está fechada no Excel.\n\nDetalhes: {e}", parent=self.janela_dialogo_ativa())
             return
 
         novo_reg = pd.DataFrame([{"MÊS": mes, "UNIDADE": unidade, "QUEM": quem, "ASSUNTO DA RECLAMAÇÃO": assunto, "RESOLUÇÃO DA RECLAMAÇÃO": resolucao, "TAG": ""}])
@@ -1774,19 +1792,12 @@ class AssistenteTriagem:
                         detalhes=f"Nova devolutiva registrada na aba '{aba}' da planilha Master."
                     )
                     self.lbl_foco.config(text=f"✅ Salvo e Concluído!", fg="#27ae60")
-            
-            self.root.attributes('-topmost', False)
-            messagebox.showinfo("Sucesso", f"✅ Nova reclamação salva na Aba '{aba}'!")
-            self.root.attributes('-topmost', True)
-            
+            messagebox.showinfo("Sucesso", f"✅ Nova reclamação salva na Aba '{aba}'!", parent=self.janela_dialogo_ativa())
             self.campo_assunto.delete(1.0, tk.END)
             self.campo_resolucao.delete(1.0, tk.END)
             
         except PermissionError:
-            self.root.attributes('-topmost', False)
-            messagebox.showerror("Erro", f"A planilha Master '{arq}' está aberta no Excel.\nFeche a Master para poder salvar.")
-            self.root.attributes('-topmost', True)
-
+            messagebox.showerror("Erro", f"A planilha Master '{arq}' está aberta no Excel.\nFeche a Master para poder salvar.", parent=self.janela_dialogo_ativa())
     # ==============================================================================
     # HISTÓRICO EM ÁRVORE SINCRONIZADO COM ABERTURA DIRETA
     # ==============================================================================
@@ -1806,7 +1817,7 @@ class AssistenteTriagem:
         except: pass
 
     def escolher_master(self):
-        caminho = filedialog.asksaveasfilename(title="Selecione a Planilha Master", defaultextension=".xlsx", filetypes=[("Excel", "*.xlsx")], initialfile=os.path.basename(self.caminho_master))
+        caminho = filedialog.asksaveasfilename(title="Selecione a Planilha Master", defaultextension=".xlsx", filetypes=[("Excel", "*.xlsx")], initialfile=os.path.basename(self.caminho_master), parent=self.janela_dialogo_ativa())
         if caminho:
             self.entry_arquivo_saida.delete(0, tk.END)
             self.entry_arquivo_saida.insert(0, caminho)
@@ -1882,7 +1893,7 @@ class AssistenteTriagem:
                 "Erro ao carregar histórico",
                 f"Não foi possível ler o arquivo de histórico:\n\n{e}\n\n"
                 "O arquivo original foi preservado. Verifique se o JSON não foi alterado manualmente."
-            )
+            , parent=self.janela_dialogo_ativa())
 
     def salvar_historico(self):
         """Salva o histórico de forma atômica para reduzir o risco de corrupção."""
@@ -1910,7 +1921,7 @@ class AssistenteTriagem:
             messagebox.showerror(
                 "Erro ao salvar histórico",
                 f"Não foi possível salvar o histórico.\n\nDetalhe: {e}"
-            )
+            , parent=self.janela_dialogo_ativa())
             return False
         finally:
             if caminho_temporario and os.path.exists(caminho_temporario):
@@ -2172,13 +2183,13 @@ class AssistenteTriagem:
                 )
 
         if not pendentes:
-            messagebox.showinfo("Sem pendências", "Não há arquivos parados, não encontrados ou indecifráveis.")
+            messagebox.showinfo("Sem pendências", "Não há arquivos parados, não encontrados ou indecifráveis.", parent=self.janela_dialogo_ativa())
             return
 
         texto = "ARQUIVOS QUE PRECISAM DE ATENÇÃO\n\n" + "\n".join(pendentes)
         self.root.clipboard_clear()
         self.root.clipboard_append(texto)
-        messagebox.showinfo("Lista copiada", f"{len(pendentes)} arquivo(s) copiado(s) para a área de transferência.")
+        messagebox.showinfo("Lista copiada", f"{len(pendentes)} arquivo(s) copiado(s) para a área de transferência.", parent=self.janela_dialogo_ativa())
 
     def atualizar_treeview_historico(self):
         if not self.tree_hist or not self.tree_hist.winfo_exists():
@@ -2788,9 +2799,6 @@ class AssistenteTriagem:
                 try: dados["widget"].tag_remove("busca", "1.0", tk.END)
                 except: pass
         self.ultimo_indice_busca = "1.0"
-
-    def toggle_topmost(self):
-        self.root.attributes('-topmost', self.var_topmost.get())
 
 if __name__ == "__main__":
     root = tk.Tk()
