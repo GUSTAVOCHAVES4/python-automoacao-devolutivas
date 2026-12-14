@@ -1981,6 +1981,154 @@ class AssistenteTriagem:
                 "Primeira abertura deste arquivo no Estúdio."
             )
 
+    def importar_pasta_para_historico(self):
+        """Localiza arquivos compatíveis em uma pasta e os adiciona à fila sem sobrescrever histórico."""
+        extensoes_suportadas = {
+            ".pdf", ".docx", ".doc", ".pptx",
+            ".xlsx", ".xls", ".csv",
+            ".png", ".jpg", ".jpeg"
+        }
+
+        pasta_selecionada = filedialog.askdirectory(
+            parent=self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root,
+            title="Escolha a pasta que deseja adicionar à fila de trabalho",
+            mustexist=True
+        )
+        if not pasta_selecionada:
+            return
+
+        pasta_selecionada = os.path.normpath(os.path.abspath(pasta_selecionada))
+        arquivos_encontrados = []
+        erros_leitura = []
+
+        def registrar_erro_pasta(erro):
+            erros_leitura.append(str(erro))
+
+        pastas_ignoradas = {
+            ".git", "__pycache__", "$RECYCLE.BIN", "System Volume Information"
+        }
+
+        try:
+            for raiz, diretorios, nomes_arquivos in os.walk(
+                pasta_selecionada,
+                onerror=registrar_erro_pasta
+            ):
+                diretorios[:] = [
+                    nome for nome in diretorios
+                    if nome not in pastas_ignoradas and not nome.startswith(".")
+                ]
+
+                for nome in nomes_arquivos:
+                    if nome.startswith("~$") or nome.startswith("."):
+                        continue
+
+                    extensao = os.path.splitext(nome)[1].lower()
+                    if extensao not in extensoes_suportadas:
+                        continue
+
+                    caminho = os.path.normpath(os.path.abspath(os.path.join(raiz, nome)))
+                    if os.path.isfile(caminho):
+                        arquivos_encontrados.append(caminho)
+
+        except Exception as e:
+            messagebox.showerror(
+                "Erro ao percorrer pasta",
+                f"Não foi possível listar os arquivos da pasta escolhida.\n\nDetalhe: {e}",
+                parent=self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+            )
+            return
+
+        if not arquivos_encontrados:
+            mensagem = (
+                "Não encontrei arquivos compatíveis com o Estúdio nesta pasta ou em suas subpastas.\n\n"
+                "Formatos aceitos: PDF, Word, PowerPoint, Excel, CSV e imagens."
+            )
+            if erros_leitura:
+                mensagem += f"\n\nPastas sem acesso: {len(erros_leitura)}."
+            messagebox.showinfo(
+                "Nenhum arquivo compatível",
+                mensagem,
+                parent=self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+            )
+            return
+
+        # Compara caminhos normalizados para não duplicar um mesmo arquivo por diferença de barras ou maiúsculas.
+        chaves_existentes = {}
+        for chave in self.arquivos_processados:
+            if str(chave).startswith("PASTA_MANUAL"):
+                continue
+            try:
+                normalizada = os.path.normcase(os.path.normpath(os.path.abspath(chave)))
+                chaves_existentes[normalizada] = chave
+            except (OSError, TypeError, ValueError):
+                continue
+
+        adicionados = 0
+        ja_cadastrados = 0
+        agora = self._agora_historico()
+
+        for caminho in sorted(set(arquivos_encontrados), key=lambda p: p.casefold()):
+            chave_normalizada = os.path.normcase(os.path.normpath(os.path.abspath(caminho)))
+            if chave_normalizada in chaves_existentes:
+                # O status e a linha do tempo já existentes são preservados integralmente.
+                ja_cadastrados += 1
+                continue
+
+            nome = os.path.basename(caminho)
+            caminho_relativo = os.path.relpath(os.path.dirname(caminho), pasta_selecionada)
+            if caminho_relativo == ".":
+                caminho_relativo = os.path.basename(pasta_selecionada) or pasta_selecionada
+
+            self.arquivos_processados[caminho] = {
+                "nome": nome,
+                "pasta": self.obter_nome_pasta(caminho),
+                "status": "Não iniciado",
+                "eventos": [{
+                    "data": agora,
+                    "acao": "Adicionado à fila da pasta",
+                    "detalhes": (
+                        f"Arquivo localizado em '{caminho_relativo}'. "
+                        "Aguardando abertura e processamento."
+                    )
+                }],
+                "criado_em": agora,
+                "atualizado_em": agora,
+                "fila_origem": pasta_selecionada,
+                "fila_relativa": caminho_relativo
+            }
+            chaves_existentes[chave_normalizada] = caminho
+            adicionados += 1
+
+        if adicionados:
+            salvo = self.salvar_historico()
+            if not salvo:
+                return
+            self.atualizar_treeview_historico()
+
+        # Limpa pesquisa e filtro para que o usuário veja imediatamente os arquivos recém-importados.
+        if self.entry_busca_hist and self.entry_busca_hist.winfo_exists():
+            self.entry_busca_hist.delete(0, tk.END)
+        if self.combo_filtro_status_hist and self.combo_filtro_status_hist.winfo_exists():
+            self.combo_filtro_status_hist.set("Todos os status")
+        if self.tree_hist and self.tree_hist.winfo_exists():
+            self.atualizar_treeview_historico()
+
+        resumo = (
+            f"Pasta importada:\n{pasta_selecionada}\n\n"
+            f"Novos arquivos adicionados à fila: {adicionados}\n"
+            f"Arquivos que já estavam no histórico: {ja_cadastrados}\n"
+            f"Total de arquivos compatíveis encontrados: {len(set(arquivos_encontrados))}"
+        )
+        if erros_leitura:
+            resumo += f"\n\nPastas sem permissão de leitura: {len(erros_leitura)}"
+        resumo += (
+            "\n\nOs novos arquivos estão com status 'Não iniciado'. "
+            "Dê duplo clique em um item para abrir no Estúdio."
+        )
+
+        parent = self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+        messagebox.showinfo("Fila de trabalho atualizada", resumo, parent=parent)
+
     def adicionar_mes_manual(self):
         parent = self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
         mes = simpledialog.askstring(
@@ -2010,7 +2158,7 @@ class AssistenteTriagem:
         )
 
     def copiar_nao_encontrados(self):
-        status_pendentes = {"Parei nesse", "Não encontrado", "Indecifrável"}
+        status_pendentes = {"Não iniciado", "Parei nesse", "Não encontrado", "Indecifrável"}
         pendentes = []
         for caminho, dados in self.arquivos_processados.items():
             if caminho.startswith("PASTA_MANUAL"):
@@ -2045,6 +2193,7 @@ class AssistenteTriagem:
             (chave, dados) for chave, dados in registros
             if not str(chave).startswith("PASTA_MANUAL")
         ]
+        nao_iniciados = sum(1 for _, d in total_arquivos if d.get("status") == "Não iniciado")
         concluidos = sum(1 for _, d in total_arquivos if d.get("status") == "Concluído")
         andamento = sum(1 for _, d in total_arquivos if d.get("status") == "Em andamento")
         revisar = sum(
@@ -2054,6 +2203,7 @@ class AssistenteTriagem:
 
         for chave, quantidade in {
             "total": len(total_arquivos),
+            "nao_iniciados": nao_iniciados,
             "concluidos": concluidos,
             "andamento": andamento,
             "revisar": revisar
@@ -2077,21 +2227,22 @@ class AssistenteTriagem:
         visiveis = set()
         for chave, dados in registros_ordenados:
             nome = str(dados.get("nome", os.path.basename(chave)))
-            pasta = str(dados.get("pasta", ""))
+            pasta = str(dados.get("fila_relativa") or dados.get("pasta", ""))
             status = str(dados.get("status", "Sem status"))
             caminho = "" if str(chave).startswith("PASTA_MANUAL") else str(chave)
+            origem_fila = str(dados.get("fila_origem", ""))
             ultima = dados.get("eventos", [])
             ultima_acao = ultima[-1].get("acao", "Movimentação não registrada") if ultima else "Histórico anterior"
             data_atualizacao = self._formatar_data_historico(dados.get("atualizado_em"))
 
-            texto_busca = f"{nome} {pasta} {caminho} {status}".casefold()
+            texto_busca = f"{nome} {pasta} {caminho} {status} {origem_fila}".casefold()
             if busca and busca not in texto_busca:
                 continue
             if filtro != "Todos os status" and status != filtro:
                 continue
 
             tags = (status,) if status in {
-                "Concluído", "Em andamento", "Parei nesse", "Não encontrado", "Indecifrável"
+                "Não iniciado", "Concluído", "Em andamento", "Parei nesse", "Não encontrado", "Indecifrável"
             } else ("Sem status",)
 
             self.tree_hist.insert(
@@ -2142,11 +2293,13 @@ class AssistenteTriagem:
         self.item_historico_selecionado = chave
         nome = dados.get("nome", os.path.basename(chave))
         status = dados.get("status", "Sem status")
-        pasta = dados.get("pasta", "Não informado")
+        pasta = dados.get("fila_relativa") or dados.get("pasta", "Não informado")
         eh_manual = str(chave).startswith("PASTA_MANUAL")
         caminho = "Referência manual (não é um arquivo físico)" if eh_manual else str(chave)
+        origem_fila = dados.get("fila_origem")
 
         cores = {
+            "Não iniciado": ("#f4f6f7", "#566573"),
             "Concluído": ("#e8f6ef", "#196f3d"),
             "Em andamento": ("#ebf5fb", "#21618c"),
             "Parei nesse": ("#fef5e7", "#9c640c"),
@@ -2158,7 +2311,10 @@ class AssistenteTriagem:
         self.lbl_hist_detalhe_nome.config(text=nome)
         self.lbl_hist_detalhe_status.config(text=f"STATUS: {status.upper()}", bg=fundo, fg=texto)
         self.lbl_hist_detalhe_pasta.config(text=f"Local: {pasta}")
-        self.lbl_hist_detalhe_caminho.config(text=f"Caminho: {caminho}")
+        texto_caminho = f"Caminho: {caminho}"
+        if origem_fila and not eh_manual:
+            texto_caminho += f"\nPasta importada: {origem_fila}"
+        self.lbl_hist_detalhe_caminho.config(text=texto_caminho)
         data_cadastro = (
             "Anterior ao histórico detalhado (data não disponível)"
             if dados.get("cadastro_legado_sem_data")
@@ -2217,6 +2373,19 @@ class AssistenteTriagem:
             return
 
         self.abrir_arquivo_por_caminho(chave)
+        arquivo_aberto = any(
+            os.path.normcase(os.path.normpath(dados.get("id_hist", ""))) ==
+            os.path.normcase(os.path.normpath(chave))
+            for dados in self.abas_abertas.values()
+        )
+        if arquivo_aberto:
+            dados_historico = self.arquivos_processados.get(chave, {})
+            if dados_historico.get("status") == "Não iniciado":
+                self.atualizar_status_arquivo(
+                    chave,
+                    "Em andamento",
+                    detalhes="Arquivo aberto a partir da fila de trabalho."
+                )
         self.root.lift()
 
     def aplicar_status_selecionado_historico(self):
@@ -2305,8 +2474,9 @@ class AssistenteTriagem:
         frame_resumo.pack(fill=tk.X)
         definicoes_cards = [
             ("total", "ARQUIVOS REGISTRADOS", "#34495e"),
-            ("concluidos", "CONCLUÍDOS", "#196f3d"),
+            ("nao_iniciados", "NÃO INICIADOS", "#566573"),
             ("andamento", "EM ANDAMENTO", "#21618c"),
+            ("concluidos", "CONCLUÍDOS", "#196f3d"),
             ("revisar", "PRECISAM DE ATENÇÃO", "#9c640c")
         ]
         self.labels_resumo_hist = {}
@@ -2329,7 +2499,7 @@ class AssistenteTriagem:
         tk.Label(frame_filtros, text="Status:", bg="white", fg="#34495e", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
         self.combo_filtro_status_hist = ttk.Combobox(
             frame_filtros,
-            values=["Todos os status", "Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
+            values=["Todos os status", "Não iniciado", "Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
             state="readonly",
             width=20
         )
@@ -2340,6 +2510,16 @@ class AssistenteTriagem:
         self.lbl_resultado_hist = tk.Label(frame_filtros, text="", bg="white", fg="#7b7d7d", font=("Segoe UI", 9))
         self.lbl_resultado_hist.pack(side=tk.LEFT, padx=10)
 
+        tk.Button(
+            frame_filtros,
+            text="📁 Importar pasta",
+            bg="#2874a6",
+            fg="white",
+            relief=tk.FLAT,
+            padx=10,
+            pady=5,
+            command=self.importar_pasta_para_historico
+        ).pack(side=tk.RIGHT, padx=3)
         tk.Button(
             frame_filtros,
             text="➕ Adicionar referência",
@@ -2401,6 +2581,7 @@ class AssistenteTriagem:
         frame_lista.grid_rowconfigure(0, weight=1)
         frame_lista.grid_columnconfigure(0, weight=1)
 
+        self.tree_hist.tag_configure("Não iniciado", foreground="#566573", background="#f4f6f7")
         self.tree_hist.tag_configure("Concluído", foreground="#196f3d", background="#edf7f1")
         self.tree_hist.tag_configure("Em andamento", foreground="#21618c")
         self.tree_hist.tag_configure("Parei nesse", foreground="#9c640c", background="#fef9e7")
@@ -2509,7 +2690,7 @@ class AssistenteTriagem:
         combo_status = ttk.Combobox(
             frame_status,
             textvariable=self.var_status_hist,
-            values=["Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
+            values=["Não iniciado", "Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
             state="readonly"
         )
         combo_status.pack(fill=tk.X, pady=(4, 5))
