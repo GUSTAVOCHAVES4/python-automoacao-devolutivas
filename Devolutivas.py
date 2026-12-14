@@ -1861,6 +1861,11 @@ class AssistenteTriagem:
                 # para não atribuir datas fictícias às atividades passadas.
                 if not isinstance(dados.get("eventos"), list):
                     dados["eventos"] = []
+                else:
+                    dados["eventos"] = [
+                        evento for evento in dados["eventos"]
+                        if isinstance(evento, dict)
+                    ]
 
                 if not dados.get("criado_em") and not dados["eventos"]:
                     # Indica que o item já existia antes da linha do tempo detalhada.
@@ -1952,9 +1957,8 @@ class AssistenteTriagem:
             return False
 
         dados["status"] = novo_status
-        texto_detalhe = detalhes or (
-            f"Status alterado de '{status_anterior}' para '{novo_status}'."
-        )
+        transicao = f"Status anterior: {status_anterior}\nNovo status: {novo_status}."
+        texto_detalhe = f"{transicao}\n{detalhes}".strip() if detalhes else transicao
         return self.registrar_evento_historico(
             id_historico,
             "Status alterado",
