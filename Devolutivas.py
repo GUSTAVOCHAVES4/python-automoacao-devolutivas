@@ -1862,6 +1862,14 @@ class AssistenteTriagem:
                 if not isinstance(dados.get("eventos"), list):
                     dados["eventos"] = []
 
+                if not dados.get("criado_em") and not dados["eventos"]:
+                    # Indica que o item já existia antes da linha do tempo detalhada.
+                    dados["cadastro_legado_sem_data"] = True
+                elif dados.get("eventos") and not dados.get("criado_em"):
+                    primeira_data = dados["eventos"][0].get("data")
+                    if primeira_data:
+                        dados["criado_em"] = primeira_data
+
                 self.arquivos_processados[chave] = dados
 
         except Exception as e:
@@ -1923,7 +1931,8 @@ class AssistenteTriagem:
             "detalhes": str(detalhes).strip()
         }
         dados["eventos"].append(evento)
-        dados.setdefault("criado_em", agora)
+        if not dados.get("criado_em") and not dados.get("cadastro_legado_sem_data"):
+            dados["criado_em"] = agora
         dados["atualizado_em"] = agora
 
         salvo = self.salvar_historico()
@@ -2146,9 +2155,14 @@ class AssistenteTriagem:
         self.lbl_hist_detalhe_status.config(text=f"STATUS: {status.upper()}", bg=fundo, fg=texto)
         self.lbl_hist_detalhe_pasta.config(text=f"Local: {pasta}")
         self.lbl_hist_detalhe_caminho.config(text=f"Caminho: {caminho}")
+        data_cadastro = (
+            "Anterior ao histórico detalhado (data não disponível)"
+            if dados.get("cadastro_legado_sem_data")
+            else self._formatar_data_historico(dados.get("criado_em"))
+        )
         self.lbl_hist_detalhe_datas.config(
             text=(
-                f"Cadastrado: {self._formatar_data_historico(dados.get('criado_em'))}\n"
+                f"Cadastrado: {data_cadastro}\n"
                 f"Última atualização: {self._formatar_data_historico(dados.get('atualizado_em'))}"
             )
         )
