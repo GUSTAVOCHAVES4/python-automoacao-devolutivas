@@ -97,7 +97,8 @@ class AssistenteTriagem:
         # Remove qualquer estado TOPMOST nativo que possa ter permanecido no Windows.
         self._definir_janela_nao_topmost(self.root)
         self.root.after(500, lambda: self._definir_janela_nao_topmost(self.root))
-        self.root.bind("<FocusOut>", self._agendar_rebaixamento_se_outra_aplicacao_ativar, add="+")
+        # bind_all acompanha também o foco que sai de janelas secundárias do Estúdio.
+        self.root.bind_all("<FocusOut>", self._agendar_rebaixamento_se_outra_aplicacao_ativar, add="+")
 
         style = ttk.Style()
         style.theme_use('clam')
