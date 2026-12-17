@@ -87,7 +87,7 @@ def ler_planilha_excel(caminho, aba=None):
 class AssistenteTriagem:
     def __init__(self, root):
         self.root = root
-        self.root.title("Estúdio PRO - Comparador 100% Estável")
+        self.root.title("Estúdio de Devolutivas | Painel de Trabalho")
         
         try:
             self.root.state('zoomed')
@@ -108,7 +108,6 @@ class AssistenteTriagem:
         self.ultimo_indice_busca = "1.0"
         
         self.linha_em_edicao = None
-        self.janela_hist = None
         self.tree_hist = None
         self.entry_busca_hist = None
         self.combo_filtro_status_hist = None
@@ -182,7 +181,6 @@ class AssistenteTriagem:
         self.app_notebook.add(self.workspace_page, text="🧾  Extração e devolutivas")
 
         self._montar_dashboard_principal(self.dashboard_page)
-        self.janela_hist = self.root  # Mantém compatibilidade com caixas de diálogo que usam esta referência.
 
         # O layout original de leitura/extração e preenchimento permanece intacto nesta aba.
         paned_window = ttk.PanedWindow(self.workspace_page, orient=tk.HORIZONTAL)
@@ -2167,7 +2165,7 @@ class AssistenteTriagem:
             messagebox.showerror(
                 "Erro ao percorrer pasta",
                 f"Não foi possível listar os arquivos da pasta escolhida.\n\nDetalhe: {e}",
-                parent=self.root if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+                parent=self.root
             )
             return
 
@@ -2181,7 +2179,7 @@ class AssistenteTriagem:
             messagebox.showinfo(
                 "Nenhum arquivo compatível",
                 mensagem,
-                parent=self.root if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+                parent=self.root
             )
             return
 
@@ -2259,11 +2257,11 @@ class AssistenteTriagem:
             "Dê duplo clique em um item para abrir no Estúdio."
         )
 
-        parent = self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+        parent = self.root
         messagebox.showinfo("Fila de trabalho atualizada", resumo, parent=parent)
 
     def adicionar_mes_manual(self):
-        parent = self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+        parent = self.root
         mes = simpledialog.askstring(
             "Adicionar referência",
             "Digite o mês/ano ou nome da pasta para acompanhar:\n\nExemplo: JANEIRO 2027",
@@ -2489,19 +2487,19 @@ class AssistenteTriagem:
     def abrir_item_historico(self):
         selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
         if not selecao:
-            messagebox.showwarning("Selecione um registro", "Escolha um arquivo na lista primeiro.", parent=self.janela_hist)
+            messagebox.showwarning("Selecione um registro", "Escolha um arquivo na lista primeiro.", parent=self.root)
             return
 
         chave = selecao[0]
         if str(chave).startswith("PASTA_MANUAL"):
-            messagebox.showinfo("Referência manual", "Este item é apenas uma referência de organização; não corresponde a um arquivo para abrir.", parent=self.janela_hist)
+            messagebox.showinfo("Referência manual", "Este item é apenas uma referência de organização; não corresponde a um arquivo para abrir.", parent=self.root)
             return
         if not os.path.isfile(chave):
             messagebox.showwarning(
                 "Arquivo indisponível",
                 "O registro foi mantido no histórico, mas o arquivo não está acessível neste momento.\n\n"
                 "Verifique se a unidade de rede está conectada ou se o arquivo foi movido.",
-                parent=self.janela_hist
+                parent=self.root
             )
             return
 
@@ -2529,12 +2527,12 @@ class AssistenteTriagem:
     def aplicar_status_selecionado_historico(self):
         selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
         if not selecao:
-            messagebox.showwarning("Selecione um registro", "Escolha um arquivo antes de alterar o status.", parent=self.janela_hist)
+            messagebox.showwarning("Selecione um registro", "Escolha um arquivo antes de alterar o status.", parent=self.root)
             return
 
         chave = selecao[0]
         if str(chave).startswith("PASTA_MANUAL"):
-            messagebox.showwarning("Referência manual", "O status das referências manuais não é alterado por este controle.", parent=self.janela_hist)
+            messagebox.showwarning("Referência manual", "O status das referências manuais não é alterado por este controle.", parent=self.root)
             return
 
         novo_status = self.var_status_hist.get() if self.var_status_hist else ""
@@ -2542,7 +2540,7 @@ class AssistenteTriagem:
             return
         atual = self.arquivos_processados.get(chave, {}).get("status")
         if atual == novo_status:
-            messagebox.showinfo("Nenhuma alteração", "Este registro já possui esse status.", parent=self.janela_hist)
+            messagebox.showinfo("Nenhuma alteração", "Este registro já possui esse status.", parent=self.root)
             return
 
         self.atualizar_status_arquivo(
@@ -2555,7 +2553,7 @@ class AssistenteTriagem:
     def remover_registro_historico(self):
         selecao = self.tree_hist.selection() if self.tree_hist and self.tree_hist.winfo_exists() else ()
         if not selecao:
-            messagebox.showwarning("Selecione um registro", "Escolha o registro que deseja remover.", parent=self.janela_hist)
+            messagebox.showwarning("Selecione um registro", "Escolha o registro que deseja remover.", parent=self.root)
             return
 
         chave = selecao[0]
@@ -2565,7 +2563,7 @@ class AssistenteTriagem:
             "Remover do histórico",
             f"Deseja remover apenas o registro de '{nome}' do histórico?\n\n"
             "O arquivo original NÃO será apagado do computador ou da rede.",
-            parent=self.janela_hist
+            parent=self.root
         )
         if not resposta:
             return
