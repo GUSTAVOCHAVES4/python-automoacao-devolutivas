@@ -67,22 +67,26 @@ def obter_valor_linha(row, indice):
 
 
 def ler_planilha_excel(caminho, aba=None):
-    """Lê .xls/.xlsx; quando aba fica vazia, junta todas as abas do arquivo."""
+    """Lê uma aba específica ou reúne todas as abas sem perder a identificação da origem."""
     aba_limpa = aba.strip() if isinstance(aba, str) else aba
     sheet_name = aba_limpa if aba_limpa else None
-    dados = pd.read_excel(caminho, sheet_name=sheet_name, header=None).fillna("")
+
+    # sheet_name=None retorna um dicionário de DataFrames; o fillna precisa
+    # ser aplicado em cada aba, não no dicionário.
+    dados = pd.read_excel(caminho, sheet_name=sheet_name, header=None)
     if isinstance(dados, dict):
         partes = []
         for nome_aba, df in dados.items():
             if df.empty:
                 continue
-            df = df.copy()
+            df = df.fillna("").copy()
             df["__aba_origem__"] = nome_aba
             partes.append(df)
         if not partes:
             return pd.DataFrame()
         return pd.concat(partes, ignore_index=True)
-    return dados
+
+    return dados.fillna("")
 
 class AssistenteTriagem:
     def __init__(self, root):
@@ -786,7 +790,8 @@ class AssistenteTriagem:
         estado = {"analisada": False, "master": "", "aba": "", "mtime": None}
 
         def atualizar_resultados(*args):
-            tree.delete(*tree.get_children())
+            for item in tree.get_children():
+                tree.delete(item)
             filtro = var_filtro.get()
             termo = normalizar_texto_comparacao(var_busca.get())
             exibidos = 0
@@ -895,7 +900,8 @@ class AssistenteTriagem:
             btn_migrar.config(state=tk.DISABLED, text="🚀 Migrar novas para a Master")
             for card in cards.values():
                 card.config(text="—")
-            tree.delete(*tree.get_children())
+            for item in tree.get_children():
+                tree.delete(item)
             progresso.config(value=0, maximum=100)
             btn_analisar.config(state=tk.DISABLED, text="Analisando...")
             lbl_status.config(text="Lendo arquivos recebidos...", fg=azul_botao)
@@ -1479,7 +1485,8 @@ class AssistenteTriagem:
         def popular_tabela(*args):
             filtro = normalizar_texto_comparacao(var_busca.get())
             mes_selecionado = var_mes.get()
-            tree.delete(*tree.get_children())
+            for item in tree.get_children():
+                tree.delete(item)
             exibidos = 0
 
             for registro in dados_master:
