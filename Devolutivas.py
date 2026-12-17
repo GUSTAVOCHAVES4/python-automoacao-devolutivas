@@ -161,7 +161,7 @@ class AssistenteTriagem:
         btn_comparar = tk.Button(frame_topo, text="⚖️ COMPARAR PLANILHAS", bg="#3498db", fg="white", font=("Segoe UI", 9, "bold"), command=self.abrir_comparador)
         btn_comparar.pack(side=tk.RIGHT, padx=5)
 
-        btn_historico = tk.Button(frame_topo, text="📜 VER HISTÓRICO", bg="#8e44ad", fg="white", font=("Segoe UI", 9, "bold"), command=self.mostrar_historico)
+        btn_historico = tk.Button(frame_topo, text="📊 DASHBOARD", bg="#8e44ad", fg="white", font=("Segoe UI", 9, "bold"), command=self.mostrar_historico)
         btn_historico.pack(side=tk.RIGHT, padx=5)
 
         btn_fechar = tk.Button(frame_topo, text="❌ FECHAR ABA ATUAL", bg="#e74c3c", fg="white", font=("Segoe UI", 9, "bold"), command=self.fechar_aba_atual)
@@ -171,9 +171,21 @@ class AssistenteTriagem:
         btn_carregar.pack(side=tk.RIGHT, padx=5)
 
         # ==============================================================================
-        # CORPO PRINCIPAL
+        # ÁREA PRINCIPAL: DASHBOARD + ESPAÇO DE EXTRAÇÃO
         # ==============================================================================
-        paned_window = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
+        self.app_notebook = ttk.Notebook(self.root)
+        self.app_notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
+
+        self.dashboard_page = tk.Frame(self.app_notebook, bg="#f3f6fa")
+        self.workspace_page = tk.Frame(self.app_notebook, bg="#ecf0f1")
+        self.app_notebook.add(self.dashboard_page, text="📊  Painel de trabalho")
+        self.app_notebook.add(self.workspace_page, text="🧾  Extração e devolutivas")
+
+        self._montar_dashboard_principal(self.dashboard_page)
+        self.janela_hist = self.root  # Mantém compatibilidade com caixas de diálogo que usam esta referência.
+
+        # O layout original de leitura/extração e preenchimento permanece intacto nesta aba.
+        paned_window = ttk.PanedWindow(self.workspace_page, orient=tk.HORIZONTAL)
         paned_window.pack(fill=tk.BOTH, expand=True, padx=15, pady=10)
         
         frame_esq = tk.LabelFrame(paned_window, text=" 👁️ ARQUIVOS ABERTOS ", font=("Segoe UI", 11, "bold"), padx=10, pady=5)
@@ -1274,6 +1286,7 @@ class AssistenteTriagem:
         caminho = filedialog.askopenfilename(title="Selecione o Arquivo", filetypes=[("Arquivos Suportados", "*.pdf *.docx *.doc *.pptx *.xlsx *.xls *.csv *.png *.jpg *.jpeg")], parent=self.janela_dialogo_ativa())
         if caminho:
             self.abrir_arquivo_por_caminho(caminho)
+            self.app_notebook.select(self.workspace_page)
 
     def abrir_arquivo_por_caminho(self, caminho):
         caminho_windows = os.path.normpath(caminho)
@@ -2110,7 +2123,7 @@ class AssistenteTriagem:
         }
 
         pasta_selecionada = filedialog.askdirectory(
-            parent=self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root,
+            parent=self.root,
             title="Escolha a pasta que deseja adicionar à fila de trabalho",
             mustexist=True
         )
@@ -2154,7 +2167,7 @@ class AssistenteTriagem:
             messagebox.showerror(
                 "Erro ao percorrer pasta",
                 f"Não foi possível listar os arquivos da pasta escolhida.\n\nDetalhe: {e}",
-                parent=self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+                parent=self.root if self.janela_hist and self.janela_hist.winfo_exists() else self.root
             )
             return
 
@@ -2168,7 +2181,7 @@ class AssistenteTriagem:
             messagebox.showinfo(
                 "Nenhum arquivo compatível",
                 mensagem,
-                parent=self.janela_hist if self.janela_hist and self.janela_hist.winfo_exists() else self.root
+                parent=self.root if self.janela_hist and self.janela_hist.winfo_exists() else self.root
             )
             return
 
@@ -2493,6 +2506,7 @@ class AssistenteTriagem:
             return
 
         self.abrir_arquivo_por_caminho(chave)
+        self.app_notebook.select(self.workspace_page)
         arquivo_aberto = any(
             os.path.normcase(os.path.normpath(dados.get("id_hist", ""))) ==
             os.path.normcase(os.path.normpath(chave))
@@ -2562,77 +2576,112 @@ class AssistenteTriagem:
         self.atualizar_treeview_historico()
         self.atualizar_detalhes_historico()
 
-    def mostrar_historico(self):
-        if self.janela_hist and self.janela_hist.winfo_exists():
-            self.exibir_janela_secundaria(self.janela_hist)
-            self.atualizar_treeview_historico()
-            return
-
-        self.janela_hist = tk.Toplevel(self.root)
-        janela = self.janela_hist
-        janela.title("Histórico de processamento")
-        janela.geometry("1240x780")
-        janela.minsize(1020, 650)
-        janela.transient(self.root)
-
-        # Cabeçalho
-        topo = tk.Frame(janela, bg="#243447", padx=18, pady=14)
+    def _montar_dashboard_principal(self, parent):
+        """Constrói o painel de fila, status e linha do tempo dentro da janela principal."""
+        # Cabeçalho do dashboard
+        topo = tk.Frame(parent, bg="#172b4d", padx=20, pady=14)
         topo.pack(fill=tk.X)
         tk.Label(
             topo,
-            text="HISTÓRICO DE PROCESSAMENTO",
-            bg="#243447",
+            text="PAINEL DE PROCESSAMENTO",
+            bg="#172b4d",
             fg="white",
-            font=("Segoe UI", 15, "bold")
-        ).pack(side=tk.LEFT)
+            font=("Segoe UI", 16, "bold")
+        ).pack(anchor="w")
         tk.Label(
             topo,
-            text="Acompanhe arquivos, status e movimentações em um só lugar.",
-            bg="#243447",
-            fg="#d5dfe8",
+            text="Organize a fila, abra documentos no extrator e acompanhe cada devolutiva.",
+            bg="#172b4d",
+            fg="#d5dfeb",
             font=("Segoe UI", 9)
-        ).pack(side=tk.LEFT, padx=18, pady=(4, 0))
+        ).pack(anchor="w", pady=(3, 0))
 
-        # Indicadores gerais
-        frame_resumo = tk.Frame(janela, padx=14, pady=10, bg="#f4f6f7")
+        # Indicadores
+        frame_resumo = tk.Frame(parent, padx=12, pady=10, bg="#f3f6fa")
         frame_resumo.pack(fill=tk.X)
         definicoes_cards = [
-            ("total", "ARQUIVOS REGISTRADOS", "#34495e"),
-            ("nao_iniciados", "NÃO INICIADOS", "#566573"),
+            ("total", "ARQUIVOS NA FILA", "#34495e"),
+            ("nao_iniciados", "NÃO INICIADOS", "#667085"),
             ("andamento", "EM ANDAMENTO", "#21618c"),
             ("concluidos", "CONCLUÍDOS", "#196f3d"),
             ("revisar", "PRECISAM DE ATENÇÃO", "#9c640c")
         ]
         self.labels_resumo_hist = {}
         for chave, titulo, cor in definicoes_cards:
-            card = tk.Frame(frame_resumo, bg="white", padx=12, pady=8, highlightbackground="#d5d8dc", highlightthickness=1)
+            card = tk.Frame(
+                frame_resumo,
+                bg="white",
+                padx=13,
+                pady=8,
+                highlightbackground="#d8e0e8",
+                highlightthickness=1
+            )
             card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
-            tk.Label(card, text=titulo, bg="white", fg="#7b7d7d", font=("Segoe UI", 8, "bold")).pack(anchor="w")
-            valor = tk.Label(card, text="0", bg="white", fg=cor, font=("Segoe UI", 19, "bold"))
-            valor.pack(anchor="w")
+            tk.Label(
+                card,
+                text=titulo,
+                bg="white",
+                fg="#667085",
+                font=("Segoe UI", 8, "bold")
+            ).pack(anchor="w")
+            valor = tk.Label(
+                card,
+                text="0",
+                bg="white",
+                fg=cor,
+                font=("Segoe UI", 20, "bold")
+            )
+            valor.pack(anchor="w", pady=(1, 0))
             self.labels_resumo_hist[chave] = valor
 
-        # Busca e filtro
-        frame_filtros = tk.Frame(janela, padx=16, pady=8, bg="white")
-        frame_filtros.pack(fill=tk.X)
-        tk.Label(frame_filtros, text="Buscar:", bg="white", fg="#34495e", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
-        self.entry_busca_hist = tk.Entry(frame_filtros, font=("Segoe UI", 10), width=38)
-        self.entry_busca_hist.pack(side=tk.LEFT, padx=(7, 14), ipady=4)
+        # Barra de busca e ações da fila
+        frame_filtros = tk.Frame(parent, bg="white", padx=14, pady=9)
+        frame_filtros.pack(fill=tk.X, padx=12, pady=(0, 9))
+
+        tk.Label(
+            frame_filtros,
+            text="Buscar arquivo:",
+            bg="white",
+            fg="#34495e",
+            font=("Segoe UI", 9, "bold")
+        ).pack(side=tk.LEFT)
+
+        self.entry_busca_hist = tk.Entry(frame_filtros, font=("Segoe UI", 10), width=30)
+        self.entry_busca_hist.pack(side=tk.LEFT, padx=(7, 12), ipady=4)
         self.entry_busca_hist.bind("<KeyRelease>", lambda e: self.atualizar_treeview_historico())
 
-        tk.Label(frame_filtros, text="Status:", bg="white", fg="#34495e", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
+        tk.Label(
+            frame_filtros,
+            text="Status:",
+            bg="white",
+            fg="#34495e",
+            font=("Segoe UI", 9, "bold")
+        ).pack(side=tk.LEFT)
+
         self.combo_filtro_status_hist = ttk.Combobox(
             frame_filtros,
-            values=["Todos os status", "Não iniciado", "Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
+            values=[
+                "Todos os status", "Não iniciado", "Em andamento",
+                "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"
+            ],
             state="readonly",
-            width=20
+            width=17
         )
         self.combo_filtro_status_hist.set("Todos os status")
         self.combo_filtro_status_hist.pack(side=tk.LEFT, padx=7)
-        self.combo_filtro_status_hist.bind("<<ComboboxSelected>>", lambda e: self.atualizar_treeview_historico())
+        self.combo_filtro_status_hist.bind(
+            "<<ComboboxSelected>>",
+            lambda e: self.atualizar_treeview_historico()
+        )
 
-        self.lbl_resultado_hist = tk.Label(frame_filtros, text="", bg="white", fg="#7b7d7d", font=("Segoe UI", 9))
-        self.lbl_resultado_hist.pack(side=tk.LEFT, padx=10)
+        self.lbl_resultado_hist = tk.Label(
+            frame_filtros,
+            text="",
+            bg="white",
+            fg="#667085",
+            font=("Segoe UI", 9)
+        )
+        self.lbl_resultado_hist.pack(side=tk.LEFT, padx=8)
 
         tk.Button(
             frame_filtros,
@@ -2640,41 +2689,48 @@ class AssistenteTriagem:
             bg="#2874a6",
             fg="white",
             relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
             padx=10,
-            pady=5,
+            pady=6,
             command=self.importar_pasta_para_historico
         ).pack(side=tk.RIGHT, padx=3)
-        tk.Button(
-            frame_filtros,
-            text="➕ Adicionar referência",
-            bg="#6c3483",
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=5,
-            command=self.adicionar_mes_manual
-        ).pack(side=tk.RIGHT, padx=3)
+
         tk.Button(
             frame_filtros,
             text="📋 Copiar pendências",
             bg="#d68910",
             fg="white",
             relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
             padx=10,
-            pady=5,
+            pady=6,
             command=self.copiar_nao_encontrados
         ).pack(side=tk.RIGHT, padx=3)
 
-        # Lista de registros e painel de detalhes
-        principal = ttk.PanedWindow(janela, orient=tk.HORIZONTAL)
-        principal.pack(fill=tk.BOTH, expand=True, padx=14, pady=(4, 12))
+        tk.Button(
+            frame_filtros,
+            text="➕ Referência",
+            bg="#6c3483",
+            fg="white",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=6,
+            command=self.adicionar_mes_manual
+        ).pack(side=tk.RIGHT, padx=3)
+
+        # Área central: tabela da fila e painel de detalhes.
+        principal = ttk.PanedWindow(parent, orient=tk.HORIZONTAL)
+        principal.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 12))
 
         frame_lista = tk.LabelFrame(
             principal,
-            text=" ARQUIVOS E REFERÊNCIAS ",
+            text="  FILA DE ARQUIVOS  ",
             font=("Segoe UI", 9, "bold"),
             padx=8,
-            pady=8
+            pady=8,
+            bg="#f8fafc",
+            fg="#34495e"
         )
         principal.add(frame_lista, weight=7)
 
@@ -2685,16 +2741,16 @@ class AssistenteTriagem:
             show="headings",
             selectmode="browse"
         )
-        self.tree_hist.heading("arquivo", text="Arquivo / Referência")
+        self.tree_hist.heading("arquivo", text="Arquivo")
         self.tree_hist.heading("pasta", text="Pasta / Local")
         self.tree_hist.heading("status", text="Status")
-        self.tree_hist.heading("atualizado", text="Última atualização")
+        self.tree_hist.heading("atualizado", text="Atualizado")
         self.tree_hist.heading("movimentacao", text="Última movimentação")
-        self.tree_hist.column("arquivo", width=245, minwidth=150, anchor="w")
-        self.tree_hist.column("pasta", width=175, minwidth=110, anchor="w")
-        self.tree_hist.column("status", width=112, minwidth=95, anchor="center")
-        self.tree_hist.column("atualizado", width=135, minwidth=115, anchor="center")
-        self.tree_hist.column("movimentacao", width=165, minwidth=120, anchor="w")
+        self.tree_hist.column("arquivo", width=225, minwidth=150, anchor="w")
+        self.tree_hist.column("pasta", width=150, minwidth=100, anchor="w")
+        self.tree_hist.column("status", width=105, minwidth=95, anchor="center")
+        self.tree_hist.column("atualizado", width=130, minwidth=115, anchor="center")
+        self.tree_hist.column("movimentacao", width=150, minwidth=120, anchor="w")
 
         barra_y = ttk.Scrollbar(frame_lista, orient=tk.VERTICAL, command=self.tree_hist.yview)
         barra_x = ttk.Scrollbar(frame_lista, orient=tk.HORIZONTAL, command=self.tree_hist.xview)
@@ -2705,7 +2761,7 @@ class AssistenteTriagem:
         frame_lista.grid_rowconfigure(0, weight=1)
         frame_lista.grid_columnconfigure(0, weight=1)
 
-        self.tree_hist.tag_configure("Não iniciado", foreground="#566573", background="#f4f6f7")
+        self.tree_hist.tag_configure("Não iniciado", foreground="#667085", background="#f2f4f7")
         self.tree_hist.tag_configure("Concluído", foreground="#196f3d", background="#edf7f1")
         self.tree_hist.tag_configure("Em andamento", foreground="#21618c")
         self.tree_hist.tag_configure("Parei nesse", foreground="#9c640c", background="#fef9e7")
@@ -2717,19 +2773,22 @@ class AssistenteTriagem:
 
         frame_detalhes = tk.LabelFrame(
             principal,
-            text=" DETALHES DO REGISTRO ",
+            text="  DETALHES E AÇÕES  ",
             font=("Segoe UI", 9, "bold"),
             padx=12,
-            pady=10
+            pady=10,
+            bg="white",
+            fg="#34495e"
         )
         principal.add(frame_detalhes, weight=4)
 
         self.lbl_hist_detalhe_nome = tk.Label(
             frame_detalhes,
-            text="Selecione um registro",
+            text="Selecione um arquivo na fila",
             font=("Segoe UI", 11, "bold"),
-            fg="#2c3e50",
-            wraplength=340,
+            fg="#243447",
+            bg="white",
+            wraplength=330,
             justify=tk.LEFT
         )
         self.lbl_hist_detalhe_nome.pack(fill=tk.X, anchor="w", pady=(2, 8))
@@ -2750,7 +2809,8 @@ class AssistenteTriagem:
             text="Local: —",
             font=("Segoe UI", 9),
             fg="#566573",
-            wraplength=340,
+            bg="white",
+            wraplength=330,
             justify=tk.LEFT
         )
         self.lbl_hist_detalhe_pasta.pack(fill=tk.X, anchor="w", pady=2)
@@ -2760,7 +2820,8 @@ class AssistenteTriagem:
             text="Caminho: —",
             font=("Segoe UI", 8),
             fg="#7b7d7d",
-            wraplength=340,
+            bg="white",
+            wraplength=330,
             justify=tk.LEFT
         )
         self.lbl_hist_detalhe_caminho.pack(fill=tk.X, anchor="w", pady=2)
@@ -2770,96 +2831,99 @@ class AssistenteTriagem:
             text="Datas: —",
             font=("Segoe UI", 8),
             fg="#7b7d7d",
+            bg="white",
             justify=tk.LEFT
         )
-        self.lbl_hist_detalhe_datas.pack(fill=tk.X, anchor="w", pady=(5, 10))
+        self.lbl_hist_detalhe_datas.pack(fill=tk.X, anchor="w", pady=(5, 9))
 
-        frame_abrir = tk.Frame(frame_detalhes)
-        frame_abrir.pack(fill=tk.X, pady=(0, 9))
+        frame_abrir = tk.Frame(frame_detalhes, bg="white")
+        frame_abrir.pack(fill=tk.X, pady=(0, 8))
         tk.Button(
             frame_abrir,
-            text="📂 Abrir arquivo",
+            text="📂 Abrir na área de extração",
             bg="#2874a6",
             fg="white",
             relief=tk.FLAT,
-            padx=10,
-            pady=6,
+            font=("Segoe UI", 9, "bold"),
+            padx=9,
+            pady=7,
             command=self.abrir_item_historico
-        ).pack(side=tk.LEFT)
+        ).pack(fill=tk.X)
 
         ttk.Separator(frame_detalhes, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=7)
         tk.Label(
             frame_detalhes,
+            text="ALTERAR STATUS",
+            font=("Segoe UI", 9, "bold"),
+            fg="#34495e",
+            bg="white"
+        ).pack(anchor="w", pady=(1, 3))
+
+        self.var_status_hist = tk.StringVar(master=parent, value="Em andamento")
+        combo_status = ttk.Combobox(
+            frame_detalhes,
+            textvariable=self.var_status_hist,
+            values=[
+                "Não iniciado", "Em andamento", "Parei nesse",
+                "Concluído", "Não encontrado", "Indecifrável"
+            ],
+            state="readonly"
+        )
+        combo_status.pack(fill=tk.X, pady=(2, 5))
+        tk.Button(
+            frame_detalhes,
+            text="✓ Aplicar status",
+            bg="#196f3d",
+            fg="white",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=9,
+            pady=7,
+            command=self.aplicar_status_selecionado_historico
+        ).pack(fill=tk.X)
+
+        ttk.Separator(frame_detalhes, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=8)
+        tk.Label(
+            frame_detalhes,
             text="LINHA DO TEMPO",
             font=("Segoe UI", 9, "bold"),
-            fg="#34495e"
-        ).pack(anchor="w", pady=(2, 5))
+            fg="#34495e",
+            bg="white"
+        ).pack(anchor="w", pady=(1, 4))
 
         self.txt_hist_eventos = scrolledtext.ScrolledText(
             frame_detalhes,
             wrap=tk.WORD,
-            font=("Segoe UI", 9),
-            height=12,
-            bg="#fbfcfc",
-            fg="#2c3e50",
+            font=("Segoe UI", 8),
+            height=9,
+            bg="#f8fafc",
+            fg="#344054",
             padx=8,
             pady=6
         )
         self.txt_hist_eventos.pack(fill=tk.BOTH, expand=True)
 
-        frame_status = tk.Frame(frame_detalhes)
-        frame_status.pack(fill=tk.X, pady=(9, 4))
-        tk.Label(frame_status, text="Alterar status:", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.var_status_hist = tk.StringVar(value="Em andamento")
-        combo_status = ttk.Combobox(
-            frame_status,
-            textvariable=self.var_status_hist,
-            values=["Não iniciado", "Em andamento", "Parei nesse", "Concluído", "Não encontrado", "Indecifrável"],
-            state="readonly"
-        )
-        combo_status.pack(fill=tk.X, pady=(4, 5))
-        tk.Button(
-            frame_status,
-            text="Aplicar alteração",
-            bg="#2874a6",
-            fg="white",
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            command=self.aplicar_status_selecionado_historico
-        ).pack(fill=tk.X)
-
         tk.Button(
             frame_detalhes,
             text="Remover apenas do histórico",
-            bg="#f4f6f7",
+            bg="#f2f4f7",
             fg="#922b21",
             relief=tk.FLAT,
+            font=("Segoe UI", 8),
             padx=8,
             pady=5,
             command=self.remover_registro_historico
-        ).pack(fill=tk.X, pady=(8, 0))
+        ).pack(fill=tk.X, pady=(7, 0))
 
-        def fechar_janela():
-            if janela.winfo_exists():
-                janela.destroy()
-            self.janela_hist = None
-            self.tree_hist = None
-            self.entry_busca_hist = None
-            self.combo_filtro_status_hist = None
-            self.var_status_hist = None
-            self.item_historico_selecionado = None
-            self.labels_resumo_hist = {}
-            self.lbl_hist_detalhe_nome = None
-            self.lbl_hist_detalhe_status = None
-            self.lbl_hist_detalhe_pasta = None
-            self.lbl_hist_detalhe_caminho = None
-            self.lbl_hist_detalhe_datas = None
-            self.txt_hist_eventos = None
-
-        janela.protocol("WM_DELETE_WINDOW", fechar_janela)
         self.atualizar_treeview_historico()
-        self.exibir_janela_secundaria(janela)
+        self.atualizar_detalhes_historico()
+
+    def mostrar_historico(self):
+        """Navega para o dashboard integrado, sem abrir outra janela."""
+        if not hasattr(self, "app_notebook") or not self.app_notebook.winfo_exists():
+            return
+        self.atualizar_treeview_historico()
+        self.app_notebook.select(self.dashboard_page)
 
     def executar_busca(self):
         self.lbl_resultado_busca.config(text="")
