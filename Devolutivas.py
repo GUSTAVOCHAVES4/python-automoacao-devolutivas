@@ -102,6 +102,13 @@ class AssistenteTriagem:
 
         style = ttk.Style()
         style.theme_use('clam')
+        style.configure("TNotebook", background="#f3f6fa", borderwidth=0)
+        style.configure("TNotebook.Tab", background="#e8edf4", foreground="#344054",
+                        padding=(14, 8), font=("Segoe UI", 9, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", "#ffffff")],
+                  foreground=[("selected", "#172b4d")])
+        style.configure("TPanedwindow", background="#f3f6fa")
+        style.configure("TSeparator", background="#d8e0e8")
         
         self.nome_arquivo_atual = ""
         self.id_historico_atual = ""  
@@ -120,6 +127,7 @@ class AssistenteTriagem:
         self.lbl_hist_detalhe_caminho = None
         self.lbl_hist_detalhe_datas = None
         self.txt_hist_eventos = None
+        self.btn_fechar_aba = None
         self._focus_out_after_id = None
         
         self.poly_coords = [] 
@@ -139,127 +147,265 @@ class AssistenteTriagem:
         self.carregar_config()
         self.carregar_historico()
         # ==============================================================================
-        # TOPO (CONTROLES E CONFIGURAÇÕES)
+        # TOPO: CONFIGURAÇÃO DA BASE E FERRAMENTAS GERAIS
         # ==============================================================================
-        frame_topo = tk.Frame(self.root, bg="#2c3e50", pady=10, padx=15)
+        frame_topo = tk.Frame(self.root, bg="#172b4d", pady=8, padx=16)
         frame_topo.pack(fill=tk.X)
-        
-        tk.Label(frame_topo, text="Planilha Master:", bg="#2c3e50", fg="white", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT, padx=5)
-        self.entry_arquivo_saida = tk.Entry(frame_topo, width=40, font=("Segoe UI", 10))
+
+        tk.Label(frame_topo, text="Planilha Master", bg="#172b4d", fg="white",
+                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 7))
+
+        self.entry_arquivo_saida = tk.Entry(
+            frame_topo, width=48, font=("Segoe UI", 9), relief=tk.FLAT,
+            bg="white", fg="#243447", insertbackground="#243447"
+        )
         self.entry_arquivo_saida.insert(0, self.caminho_master)
-        self.entry_arquivo_saida.pack(side=tk.LEFT, padx=(5, 0))
-        
-        btn_procurar_master = tk.Button(frame_topo, text="📂", bg="#f39c12", fg="white", font=("Segoe UI", 9, "bold"), command=self.escolher_master)
-        btn_procurar_master.pack(side=tk.LEFT, padx=(0, 15))
-        
-        tk.Label(frame_topo, text="Aba/Ano:", bg="#2c3e50", fg="#f1c40f", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT, padx=2)
-        self.entry_aba = tk.Entry(frame_topo, width=8, font=("Segoe UI", 11, "bold"))
+        self.entry_arquivo_saida.pack(side=tk.LEFT, padx=(0, 3), ipady=4)
+
+        tk.Button(
+            frame_topo, text="📂", bg="#64748b", fg="white",
+            activebackground="#475569", activeforeground="white",
+            relief=tk.FLAT, font=("Segoe UI", 9, "bold"),
+            padx=9, command=self.escolher_master
+        ).pack(side=tk.LEFT, padx=(0, 16))
+
+        tk.Label(frame_topo, text="Aba/Ano", bg="#172b4d", fg="#dbeafe",
+                 font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 6))
+
+        self.entry_aba = tk.Entry(
+            frame_topo, width=8, font=("Segoe UI", 10, "bold"),
+            relief=tk.FLAT, bg="white", fg="#172b4d", justify=tk.CENTER
+        )
         self.entry_aba.insert(0, self.aba_padrao)
-        self.entry_aba.pack(side=tk.LEFT, padx=5)
+        self.entry_aba.pack(side=tk.LEFT, ipady=3)
 
-        btn_comparar = tk.Button(frame_topo, text="⚖️ COMPARAR PLANILHAS", bg="#3498db", fg="white", font=("Segoe UI", 9, "bold"), command=self.abrir_comparador)
-        btn_comparar.pack(side=tk.RIGHT, padx=5)
-
-        btn_historico = tk.Button(frame_topo, text="📊 DASHBOARD", bg="#8e44ad", fg="white", font=("Segoe UI", 9, "bold"), command=self.mostrar_historico)
-        btn_historico.pack(side=tk.RIGHT, padx=5)
-
-        btn_fechar = tk.Button(frame_topo, text="❌ FECHAR ABA ATUAL", bg="#e74c3c", fg="white", font=("Segoe UI", 9, "bold"), command=self.fechar_aba_atual)
-        btn_fechar.pack(side=tk.RIGHT, padx=5)
-
-        btn_carregar = tk.Button(frame_topo, text="📁 ABRIR ARQUIVO", bg="#27ae60", fg="white", font=("Segoe UI", 9, "bold"), command=self.carregar_arquivo)
-        btn_carregar.pack(side=tk.RIGHT, padx=5)
+        tk.Button(
+            frame_topo, text="⚖️  Comparar planilhas",
+            bg="#2874a6", fg="white", activebackground="#1d5d85",
+            activeforeground="white", relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"), padx=12, pady=6,
+            command=self.abrir_comparador
+        ).pack(side=tk.RIGHT, padx=2)
 
         # ==============================================================================
-        # ÁREA PRINCIPAL: DASHBOARD + ESPAÇO DE EXTRAÇÃO
+        # ÁREA PRINCIPAL: PAINEL + ESPAÇO DE EXTRAÇÃO
         # ==============================================================================
         self.app_notebook = ttk.Notebook(self.root)
         self.app_notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
 
         self.dashboard_page = tk.Frame(self.app_notebook, bg="#f3f6fa")
-        self.workspace_page = tk.Frame(self.app_notebook, bg="#ecf0f1")
+        self.workspace_page = tk.Frame(self.app_notebook, bg="#f3f6fa")
         self.app_notebook.add(self.dashboard_page, text="📊  Painel de trabalho")
         self.app_notebook.add(self.workspace_page, text="🧾  Extração e devolutivas")
 
         self._montar_dashboard_principal(self.dashboard_page)
 
-        # O layout original de leitura/extração e preenchimento permanece intacto nesta aba.
+        # A abertura de arquivos é iniciada no painel, sem um segundo atalho global.
         paned_window = ttk.PanedWindow(self.workspace_page, orient=tk.HORIZONTAL)
-        paned_window.pack(fill=tk.BOTH, expand=True, padx=15, pady=10)
-        
-        frame_esq = tk.LabelFrame(paned_window, text=" 👁️ ARQUIVOS ABERTOS ", font=("Segoe UI", 11, "bold"), padx=10, pady=5)
-        paned_window.add(frame_esq, weight=6) 
-        
-        self.lbl_foco = tk.Label(frame_esq, text="Abra um arquivo. Use o mouse para desenhar e ajustar as pontas.", fg="#e67e22", font=("Segoe UI", 11, "bold"))
-        self.lbl_foco.pack(anchor="w", pady=(0, 5))
+        paned_window.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
 
-        frame_busca = tk.Frame(frame_esq, bg="#ecf0f1", pady=6, padx=10)
-        frame_busca.pack(fill=tk.X, side=tk.BOTTOM, pady=(5, 0))
-        
-        tk.Label(frame_busca, text="🔍 Buscar palavra:", font=("Segoe UI", 10, "bold"), bg="#ecf0f1", fg="#2c3e50").pack(side=tk.LEFT, padx=(0, 5))
-        self.entry_busca = tk.Entry(frame_busca, font=("Segoe UI", 10), width=22)
-        self.entry_busca.pack(side=tk.LEFT, padx=5)
-        self.entry_busca.bind("<Return>", lambda e: self.executar_busca()) 
-        
-        tk.Button(frame_busca, text="Buscar", bg="#3498db", fg="white", font=("Segoe UI", 9, "bold"), command=self.executar_busca).pack(side=tk.LEFT, padx=2)
-        tk.Button(frame_busca, text="Próxima", bg="#2ecc71", fg="white", font=("Segoe UI", 9, "bold"), command=self.proxima_busca).pack(side=tk.LEFT, padx=2)
-        tk.Button(frame_busca, text="Limpar", bg="#95a5a6", fg="white", font=("Segoe UI", 9), command=self.limpar_busca).pack(side=tk.LEFT, padx=2)
-        
-        self.lbl_resultado_busca = tk.Label(frame_busca, text="", font=("Segoe UI", 9, "bold"), bg="#ecf0f1")
-        self.lbl_resultado_busca.pack(side=tk.LEFT, padx=10)
+        frame_esq = tk.LabelFrame(
+            paned_window, text="  ARQUIVOS ABERTOS  ",
+            font=("Segoe UI", 10, "bold"), padx=10, pady=8,
+            bg="white", fg="#172b4d", bd=1, relief=tk.SOLID
+        )
+        paned_window.add(frame_esq, weight=6)
+
+        frame_cabecalho_documento = tk.Frame(frame_esq, bg="white")
+        frame_cabecalho_documento.pack(fill=tk.X, pady=(0, 8))
+
+        self.lbl_foco = tk.Label(
+            frame_cabecalho_documento,
+            text="Nenhum documento aberto. Selecione um arquivo no Painel de trabalho.",
+            fg="#64748b", bg="white",
+            font=("Segoe UI", 9, "bold"), anchor="w"
+        )
+        self.lbl_foco.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
+
+        self.btn_fechar_aba = tk.Button(
+            frame_cabecalho_documento,
+            text="✕  Fechar documento",
+            bg="#f1f5f9", fg="#475569",
+            activebackground="#e2e8f0", activeforeground="#172b4d",
+            disabledforeground="#a0aab8",
+            relief=tk.FLAT, font=("Segoe UI", 8, "bold"),
+            padx=10, pady=5, state=tk.DISABLED,
+            command=self.fechar_aba_atual
+        )
+        self.btn_fechar_aba.pack(side=tk.RIGHT)
+
+        frame_busca = tk.Frame(frame_esq, bg="#f8fafc", pady=8, padx=10)
+        frame_busca.pack(fill=tk.X, side=tk.BOTTOM, pady=(8, 0))
+
+        tk.Label(
+            frame_busca, text="🔍  Buscar palavra",
+            font=("Segoe UI", 9, "bold"), bg="#f8fafc", fg="#344054"
+        ).pack(side=tk.LEFT, padx=(0, 5))
+
+        self.entry_busca = tk.Entry(
+            frame_busca, font=("Segoe UI", 9), width=25,
+            relief=tk.SOLID, bd=1
+        )
+        self.entry_busca.pack(side=tk.LEFT, padx=5, ipady=3)
+        self.entry_busca.bind("<Return>", lambda e: self.executar_busca())
+
+        tk.Button(
+            frame_busca, text="Buscar", bg="#2874a6", fg="white",
+            activebackground="#1d5d85", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=9, pady=4,
+            command=self.executar_busca
+        ).pack(side=tk.LEFT, padx=2)
+
+        tk.Button(
+            frame_busca, text="Próxima", bg="#196f3d", fg="white",
+            activebackground="#145a32", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=9, pady=4,
+            command=self.proxima_busca
+        ).pack(side=tk.LEFT, padx=2)
+
+        tk.Button(
+            frame_busca, text="Limpar", bg="#64748b", fg="white",
+            activebackground="#475569", relief=tk.FLAT,
+            font=("Segoe UI", 8), padx=9, pady=4,
+            command=self.limpar_busca
+        ).pack(side=tk.LEFT, padx=2)
+
+        self.lbl_resultado_busca = tk.Label(
+            frame_busca, text="", font=("Segoe UI", 8, "bold"),
+            bg="#f8fafc", fg="#196f3d"
+        )
+        self.lbl_resultado_busca.pack(side=tk.LEFT, padx=8)
 
         self.notebook = ttk.Notebook(frame_esq)
         self.notebook.pack(fill=tk.BOTH, expand=True)
         self.notebook.bind("<<NotebookTabChanged>>", self.ao_trocar_aba)
-        
-        frame_dir = tk.LabelFrame(paned_window, text=" 📋 MONTAR LINHA DE DESTINO ", font=("Segoe UI", 11, "bold"), padx=15, pady=5)
+
+        frame_dir = tk.LabelFrame(
+            paned_window, text="  MONTAR LINHA DE DESTINO  ",
+            font=("Segoe UI", 10, "bold"), padx=14, pady=10,
+            bg="white", fg="#172b4d", bd=1, relief=tk.SOLID
+        )
         paned_window.add(frame_dir, weight=4)
-        
-        self.campo_mes = self.criar_campo_simples(frame_dir, "MÊS:")
-        self.campo_unidade = self.criar_campo_simples(frame_dir, "UNIDADE:")
-        self.campo_quem = self.criar_campo_simples(frame_dir, "QUEM (Setor):")
-        self.campo_quem.insert(0, "DAS") 
-        
-        frame_assunto = tk.Frame(frame_dir)
-        frame_assunto.pack(fill=tk.BOTH, expand=True, pady=(5, 0))
-        frame_ctrl_assunto = tk.Frame(frame_assunto)
+
+        self.campo_mes = self.criar_campo_simples(frame_dir, "MÊS")
+        self.campo_unidade = self.criar_campo_simples(frame_dir, "UNIDADE")
+        self.campo_quem = self.criar_campo_simples(frame_dir, "QUEM (SETOR)")
+        self.campo_quem.insert(0, "DAS")
+
+        frame_assunto = tk.Frame(frame_dir, bg="white")
+        frame_assunto.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
+        frame_ctrl_assunto = tk.Frame(frame_assunto, bg="white")
         frame_ctrl_assunto.pack(fill=tk.X)
-        tk.Label(frame_ctrl_assunto, text="ASSUNTO DA RECLAMAÇÃO:", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        tk.Button(frame_ctrl_assunto, text="📋 COLAR", bg="#f39c12", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.colar_para_texto_longo(self.campo_assunto)).pack(side=tk.RIGHT, padx=2)
-        tk.Button(frame_ctrl_assunto, text="➕ JUNTAR", bg="#9b59b6", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.puxar_para_texto_longo(self.campo_assunto, limpar_antes=False)).pack(side=tk.RIGHT, padx=2)
-        tk.Button(frame_ctrl_assunto, text="⬅️ PUXAR NOVO", bg="#3498db", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.puxar_para_texto_longo(self.campo_assunto, limpar_antes=True)).pack(side=tk.RIGHT, padx=2)
-        self.campo_assunto = scrolledtext.ScrolledText(frame_assunto, height=4, wrap=tk.WORD, font=("Segoe UI", 11))
-        self.campo_assunto.pack(fill=tk.BOTH, expand=True, pady=(2, 5))
 
-        frame_resolucao = tk.Frame(frame_dir)
+        tk.Label(
+            frame_ctrl_assunto, text="ASSUNTO DA RECLAMAÇÃO",
+            font=("Segoe UI", 9, "bold"), bg="white", fg="#344054"
+        ).pack(side=tk.LEFT)
+
+        tk.Button(
+            frame_ctrl_assunto, text="Colar", bg="#64748b", fg="white",
+            activebackground="#475569", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+            command=lambda: self.colar_para_texto_longo(self.campo_assunto)
+        ).pack(side=tk.RIGHT, padx=(3, 0))
+
+        tk.Button(
+            frame_ctrl_assunto, text="Juntar", bg="#0f766e", fg="white",
+            activebackground="#115e59", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+            command=lambda: self.puxar_para_texto_longo(self.campo_assunto, limpar_antes=False)
+        ).pack(side=tk.RIGHT, padx=3)
+
+        tk.Button(
+            frame_ctrl_assunto, text="Puxar novo", bg="#2874a6", fg="white",
+            activebackground="#1d5d85", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+            command=lambda: self.puxar_para_texto_longo(self.campo_assunto, limpar_antes=True)
+        ).pack(side=tk.RIGHT, padx=3)
+
+        self.campo_assunto = scrolledtext.ScrolledText(
+            frame_assunto, height=4, wrap=tk.WORD, font=("Segoe UI", 10),
+            bg="white", fg="#243447", insertbackground="#243447",
+            relief=tk.SOLID, bd=1
+        )
+        self.campo_assunto.pack(fill=tk.BOTH, expand=True, pady=(4, 7))
+
+        frame_resolucao = tk.Frame(frame_dir, bg="white")
         frame_resolucao.pack(fill=tk.BOTH, expand=True, pady=(5, 0))
-        frame_ctrl_resolucao = tk.Frame(frame_resolucao)
+        frame_ctrl_resolucao = tk.Frame(frame_resolucao, bg="white")
         frame_ctrl_resolucao.pack(fill=tk.X)
-        tk.Label(frame_ctrl_resolucao, text="RESOLUÇÃO / DEVOLUTIVA:", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        tk.Button(frame_ctrl_resolucao, text="📋 COLAR", bg="#f39c12", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.colar_para_texto_longo(self.campo_resolucao)).pack(side=tk.RIGHT, padx=2)
-        tk.Button(frame_ctrl_resolucao, text="➕ JUNTAR", bg="#9b59b6", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.puxar_para_texto_longo(self.campo_resolucao, limpar_antes=False)).pack(side=tk.RIGHT, padx=2)
-        tk.Button(frame_ctrl_resolucao, text="⬅️ PUXAR NOVO", bg="#3498db", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.puxar_para_texto_longo(self.campo_resolucao, limpar_antes=True)).pack(side=tk.RIGHT, padx=2)
-        self.campo_resolucao = scrolledtext.ScrolledText(frame_resolucao, height=4, wrap=tk.WORD, font=("Segoe UI", 11))
-        self.campo_resolucao.pack(fill=tk.BOTH, expand=True, pady=(2, 5))
-        
-        frame_botoes = tk.Frame(frame_dir)
-        frame_botoes.pack(fill=tk.X, side=tk.BOTTOM, pady=(5, 0))
-        tk.Frame(frame_botoes, height=2, bg="#bdc3c7").pack(fill=tk.X, pady=(0, 5)) 
-        
-        self.lbl_modo_edicao = tk.Label(frame_botoes, text="", fg="#c0392b", font=("Segoe UI", 9, "bold"))
-        self.lbl_modo_edicao.pack(fill=tk.X)
 
-        btn_buscar_master = tk.Button(frame_botoes, text="🔎 Buscar / Editar Reclamação Existente", bg="#34495e", fg="white", font=("Segoe UI", 10, "bold"), command=self.abrir_busca_master)
-        btn_buscar_master.pack(fill=tk.X, pady=(0, 2))
+        tk.Label(
+            frame_ctrl_resolucao, text="RESOLUÇÃO / DEVOLUTIVA",
+            font=("Segoe UI", 9, "bold"), bg="white", fg="#344054"
+        ).pack(side=tk.LEFT)
 
-        self.btn_salvar = tk.Button(frame_botoes, text="💾 INSERIR NA PLANILHA MASTER", bg="#e67e22", fg="white", font=("Segoe UI", 12, "bold"), height=2, command=self.salvar_registro)
-        self.btn_salvar.pack(fill=tk.X, pady=2)
-        
-        btn_limpar = tk.Button(frame_botoes, text="🧹 Limpar Campos (Cancelar Edição / Exceto Mês)", font=("Segoe UI", 9), command=self.limpar_campos)
-        btn_limpar.pack(fill=tk.X, pady=(2, 5))
+        tk.Button(
+            frame_ctrl_resolucao, text="Colar", bg="#64748b", fg="white",
+            activebackground="#475569", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+            command=lambda: self.colar_para_texto_longo(self.campo_resolucao)
+        ).pack(side=tk.RIGHT, padx=(3, 0))
 
-        btn_indecifravel = tk.Button(frame_botoes, text="❓ Marcar Arquivo como Indecifrável/Dúvida", bg="#7f8c8d", fg="white", font=("Segoe UI", 9, "bold"), command=self.marcar_indecifravel)
-        btn_indecifravel.pack(fill=tk.X, pady=(0, 5))
+        tk.Button(
+            frame_ctrl_resolucao, text="Juntar", bg="#0f766e", fg="white",
+            activebackground="#115e59", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+            command=lambda: self.puxar_para_texto_longo(self.campo_resolucao, limpar_antes=False)
+        ).pack(side=tk.RIGHT, padx=3)
 
+        tk.Button(
+            frame_ctrl_resolucao, text="Puxar novo", bg="#2874a6", fg="white",
+            activebackground="#1d5d85", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=3,
+            command=lambda: self.puxar_para_texto_longo(self.campo_resolucao, limpar_antes=True)
+        ).pack(side=tk.RIGHT, padx=3)
+
+        self.campo_resolucao = scrolledtext.ScrolledText(
+            frame_resolucao, height=4, wrap=tk.WORD, font=("Segoe UI", 10),
+            bg="white", fg="#243447", insertbackground="#243447",
+            relief=tk.SOLID, bd=1
+        )
+        self.campo_resolucao.pack(fill=tk.BOTH, expand=True, pady=(4, 7))
+
+        frame_botoes = tk.Frame(frame_dir, bg="white")
+        frame_botoes.pack(fill=tk.X, side=tk.BOTTOM, pady=(8, 0))
+        tk.Frame(frame_botoes, height=1, bg="#d8e0e8").pack(fill=tk.X, pady=(0, 8))
+
+        self.lbl_modo_edicao = tk.Label(
+            frame_botoes, text="", fg="#b45309", bg="white",
+            font=("Segoe UI", 9, "bold")
+        )
+        self.lbl_modo_edicao.pack(fill=tk.X, pady=(0, 3))
+
+        tk.Button(
+            frame_botoes, text="🔎  Buscar / editar reclamação existente",
+            bg="#172b4d", fg="white", activebackground="#243b60",
+            relief=tk.FLAT, font=("Segoe UI", 9, "bold"), pady=7,
+            command=self.abrir_busca_master
+        ).pack(fill=tk.X, pady=(0, 4))
+
+        self.btn_salvar = tk.Button(
+            frame_botoes, text="💾  INSERIR NA PLANILHA MASTER",
+            bg="#d97706", fg="white", activebackground="#b45309",
+            relief=tk.FLAT, font=("Segoe UI", 11, "bold"),
+            height=2, command=self.salvar_registro
+        )
+        self.btn_salvar.pack(fill=tk.X, pady=3)
+
+        tk.Button(
+            frame_botoes, text="Limpar campos  ·  Cancelar edição",
+            bg="#f1f5f9", fg="#475569", activebackground="#e2e8f0",
+            relief=tk.FLAT, font=("Segoe UI", 8), pady=5,
+            command=self.limpar_campos
+        ).pack(fill=tk.X, pady=(3, 4))
+
+        tk.Button(
+            frame_botoes, text="⚠  Marcar arquivo como indecifrável / dúvida",
+            bg="#fef3c7", fg="#92400e", activebackground="#fde68a",
+            relief=tk.FLAT, font=("Segoe UI", 8, "bold"), pady=6,
+            command=self.marcar_indecifravel
+        ).pack(fill=tk.X, pady=(0, 2))
 
     def _definir_janela_nao_topmost(self, janela):
         """Remove o estado 'sempre no topo' também no HWND do Windows."""
@@ -1310,17 +1456,17 @@ class AssistenteTriagem:
         pasta_pai = self.obter_nome_pasta(caminho_windows)
         
         id_hist = caminho_windows 
-        nova_aba = tk.Frame(self.notebook, bg="#ecf0f1")
+        nova_aba = tk.Frame(self.notebook, bg="#f3f6fa")
         self.poly_coords = [] 
 
         # Barra de ações do arquivo: os comandos são opcionais e não interferem na extração.
-        frame_acoes = tk.Frame(nova_aba, bg="#dfe6e9", padx=10, pady=5)
+        frame_acoes = tk.Frame(nova_aba, bg="#e8edf4", padx=10, pady=5)
         frame_acoes.pack(fill=tk.X, side=tk.TOP)
         tk.Label(
             frame_acoes,
             text="AÇÕES DO ARQUIVO",
-            bg="#dfe6e9",
-            fg="#34495e",
+            bg="#e8edf4",
+            fg="#344054",
             font=("Segoe UI", 8, "bold")
         ).pack(side=tk.LEFT)
         tk.Button(
@@ -1651,45 +1797,67 @@ class AssistenteTriagem:
             dados = self.abas_abertas[id_aba_atual]
             self.nome_arquivo_atual = dados["nome"]
             self.id_historico_atual = dados["id_hist"]
-            self.lbl_foco.config(text=f"Aba Ativa: {self.nome_arquivo_atual}", fg="#2980b9")
+            self.lbl_foco.config(text=f"Arquivo ativo: {self.nome_arquivo_atual}", fg="#2874a6")
+            if self.btn_fechar_aba and self.btn_fechar_aba.winfo_exists():
+                self.btn_fechar_aba.config(state=tk.NORMAL)
             self.campo_unidade.delete(0, tk.END)
             self.campo_unidade.insert(0, os.path.splitext(self.nome_arquivo_atual)[0].upper())
             self.ultimo_indice_busca = "1.0"
         else:
             self.nome_arquivo_atual = ""
             self.id_historico_atual = ""
-            self.lbl_foco.config(text="Abra um ou mais arquivos...", fg="#e67e22")
+            self.lbl_foco.config(text="Nenhum documento aberto. Selecione um arquivo no Painel de trabalho.", fg="#64748b")
+            if self.btn_fechar_aba and self.btn_fechar_aba.winfo_exists():
+                self.btn_fechar_aba.config(state=tk.DISABLED)
 
     def fechar_aba_atual(self):
         id_aba_atual = self.notebook.select()
-        if id_aba_atual:
-            self.notebook.forget(id_aba_atual)
-            del self.abas_abertas[id_aba_atual]
-            self.limpar_busca()
+        if not id_aba_atual:
+            return
+        self.notebook.forget(id_aba_atual)
+        self.abas_abertas.pop(id_aba_atual, None)
+        self.limpar_busca()
+        self.root.after_idle(lambda: self.ao_trocar_aba(None))
 
     def criar_canvas_scroll(self, pai):
         scroll_y = tk.Scrollbar(pai)
         scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
         scroll_x = tk.Scrollbar(pai, orient=tk.HORIZONTAL)
         scroll_x.pack(side=tk.BOTTOM, fill=tk.X)
-        canvas = tk.Canvas(pai, bg="#dcdde1", yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        canvas = tk.Canvas(pai, bg="#f8fafc", yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         canvas.pack(fill=tk.BOTH, expand=True)
         scroll_y.config(command=canvas.yview)
         scroll_x.config(command=canvas.xview)
         return canvas
 
     def criar_campo_simples(self, pai, texto_label):
-        frame = tk.Frame(pai)
-        frame.pack(fill=tk.X, pady=4)
-        frame_topo = tk.Frame(frame)
+        frame = tk.Frame(pai, bg="white")
+        frame.pack(fill=tk.X, pady=(3, 5))
+        frame_topo = tk.Frame(frame, bg="white")
         frame_topo.pack(fill=tk.X)
-        tk.Label(frame_topo, text=texto_label, font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        btn_colar = tk.Button(frame_topo, text="📋", bg="#f39c12", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.colar_para_simples(entrada))
-        btn_colar.pack(side=tk.RIGHT, padx=(2, 0))
-        btn_puxar = tk.Button(frame_topo, text="⬅️ Puxar", bg="#3498db", fg="white", font=("Segoe UI", 8, "bold"), command=lambda: self.puxar_para_simples(entrada))
-        btn_puxar.pack(side=tk.RIGHT)
-        entrada = tk.Entry(frame, font=("Segoe UI", 11))
-        entrada.pack(fill=tk.X, pady=(2, 0))
+
+        tk.Label(frame_topo, text=texto_label, font=("Segoe UI", 9, "bold"),
+                 bg="white", fg="#344054").pack(side=tk.LEFT)
+
+        tk.Button(
+            frame_topo, text="Colar", bg="#64748b", fg="white",
+            activebackground="#475569", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=2,
+            command=lambda: self.colar_para_simples(entrada)
+        ).pack(side=tk.RIGHT, padx=(3, 0))
+
+        tk.Button(
+            frame_topo, text="Puxar", bg="#2874a6", fg="white",
+            activebackground="#1d5d85", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=8, pady=2,
+            command=lambda: self.puxar_para_simples(entrada)
+        ).pack(side=tk.RIGHT, padx=3)
+
+        entrada = tk.Entry(
+            frame, font=("Segoe UI", 10), relief=tk.SOLID, bd=1,
+            bg="white", fg="#243447", insertbackground="#243447"
+        )
+        entrada.pack(fill=tk.X, pady=(3, 0), ipady=3)
         return entrada
 
     def _ler_area_transferencia(self):
@@ -2691,6 +2859,18 @@ class AssistenteTriagem:
             padx=10,
             pady=6,
             command=self.importar_pasta_para_historico
+        ).pack(side=tk.RIGHT, padx=3)
+
+        tk.Button(
+            frame_filtros,
+            text="📄 Adicionar arquivo",
+            bg="#196f3d",
+            fg="white",
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=6,
+            command=self.carregar_arquivo
         ).pack(side=tk.RIGHT, padx=3)
 
         tk.Button(
