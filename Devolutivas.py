@@ -533,255 +533,709 @@ class AssistenteTriagem:
     # ⚖️ COMPARADOR DE PLANILHAS BLINDADO (FIM DOS TRAVAMENTOS E ESCONDIDOS)
     # ==============================================================================
     def abrir_comparador(self):
-        janela_comp = tk.Toplevel(self.root)
-        janela_comp.title("⚖️ Comparador Inteligente de Planilhas")
-        janela_comp.geometry("1050x550")
-        self.exibir_janela_secundaria(janela_comp)
-        
-        frame_top = tk.Frame(janela_comp, bg="#2c3e50", pady=15, padx=15)
-        frame_top.pack(side=tk.TOP, fill=tk.X)
-        tk.Label(frame_top, text="Selecione as planilhas para comparar o conteúdo e evitar duplicatas:", font=("Segoe UI", 11, "bold"), bg="#2c3e50", fg="white").pack(anchor="w")
+        """Confere uma ou várias planilhas recebidas contra a Master configurada no Estúdio."""
+        janela = tk.Toplevel(self.root)
+        janela.title("Conferir e importar reclamações")
+        janela.geometry("1220x760")
+        janela.minsize(1000, 650)
+        self.exibir_janela_secundaria(janela)
 
-        frame_inputs = tk.Frame(frame_top, bg="#2c3e50")
-        frame_inputs.pack(fill=tk.X, pady=5)
-        
-        tk.Label(frame_inputs, text="Planilha 1 (A Nova que você recebeu):", font=("Segoe UI", 10, "bold"), bg="#2c3e50", fg="#f1c40f").grid(row=0, column=0, sticky="e", padx=5, pady=2)
-        entry_p1 = tk.Entry(frame_inputs, width=60, font=("Segoe UI", 10))
-        entry_p1.grid(row=0, column=1, padx=5, pady=2)
-        
-        def buscar_p1():
-            p = filedialog.askopenfilename(parent=janela_comp, filetypes=[("Excel", "*.xlsx *.xls")])
-            if p: 
-                entry_p1.delete(0, tk.END)
-                entry_p1.insert(0, os.path.normpath(p))
+        azul = "#172b4d"
+        azul_botao = "#2874a6"
+        fundo = "#f3f6fa"
+        borda = "#d8e0e8"
 
-        def buscar_pasta_p1():
-            p = filedialog.askdirectory(parent=janela_comp, title="Selecione a pasta com as planilhas novas")
-            if p:
-                entry_p1.delete(0, tk.END)
-                entry_p1.insert(0, os.path.normpath(p))
-            
-        tk.Button(frame_inputs, text="📄 Arquivo", command=buscar_p1).grid(row=0, column=2, padx=5, pady=2)
-        tk.Button(frame_inputs, text="📁 Pasta", command=buscar_pasta_p1).grid(row=0, column=3, padx=5, pady=2)
+        estilo = ttk.Style()
+        estilo.configure(
+            "Importacao.Treeview",
+            background="white", foreground="#243447",
+            fieldbackground="white", rowheight=27,
+            font=("Segoe UI", 9)
+        )
+        estilo.configure(
+            "Importacao.Treeview.Heading",
+            background="#e8edf4", foreground=azul,
+            font=("Segoe UI", 9, "bold"), padding=(7, 7)
+        )
+        estilo.map(
+            "Importacao.Treeview",
+            background=[("selected", "#dbeafe")],
+            foreground=[("selected", azul)]
+        )
 
-        tk.Label(frame_inputs, text="Planilha 2 (Sua Planilha Master):", font=("Segoe UI", 10, "bold"), bg="#2c3e50", fg="#3498db").grid(row=1, column=0, sticky="e", padx=5, pady=2)
-        entry_p2 = tk.Entry(frame_inputs, width=60, font=("Segoe UI", 10))
-        entry_p2.insert(0, os.path.normpath(self.entry_arquivo_saida.get()))
-        entry_p2.grid(row=1, column=1, padx=5, pady=2)
-        
-        def buscar_p2():
-            p = filedialog.askopenfilename(parent=janela_comp, filetypes=[("Excel", "*.xlsx *.xls")])
-            if p: 
-                entry_p2.delete(0, tk.END)
-                entry_p2.insert(0, os.path.normpath(p))
-            
-        tk.Button(frame_inputs, text="📂 Buscar", command=buscar_p2).grid(row=1, column=2, padx=5, pady=2)
+        topo = tk.Frame(janela, bg=azul, padx=18, pady=13)
+        topo.pack(fill=tk.X)
+        tk.Label(
+            topo, text="CONFERIR E IMPORTAR RECLAMAÇÕES",
+            bg=azul, fg="white", font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            topo,
+            text="Identifique registros repetidos e importe apenas o que ainda não está na Planilha Master.",
+            bg=azul, fg="#d5dfeb", font=("Segoe UI", 9)
+        ).pack(anchor="w", pady=(3, 0))
 
-        tk.Label(frame_inputs, text="Aba da Planilha 1 (vazio = todas):", font=("Segoe UI", 10, "bold"), bg="#2c3e50", fg="white").grid(row=2, column=0, sticky="e", padx=5, pady=2)
-        entry_aba_p1 = tk.Entry(frame_inputs, width=15, font=("Segoe UI", 10))
-        entry_aba_p1.grid(row=2, column=1, sticky="w", padx=5, pady=2)
+        config = tk.Frame(
+            janela, bg="white", padx=14, pady=11,
+            highlightbackground=borda, highlightthickness=1
+        )
+        config.pack(fill=tk.X, padx=14, pady=10)
 
-        tk.Label(frame_inputs, text="Aba/Ano da Master (Ex: 2025):", font=("Segoe UI", 10, "bold"), bg="#2c3e50", fg="white").grid(row=3, column=0, sticky="e", padx=5, pady=2)
-        entry_aba_comp = tk.Entry(frame_inputs, width=15, font=("Segoe UI", 10))
-        entry_aba_comp.insert(0, self.entry_aba.get())
-        entry_aba_comp.grid(row=3, column=1, sticky="w", padx=5, pady=2)
+        tk.Label(
+            config, text="PLANILHA RECEBIDA OU PASTA",
+            bg="white", fg="#344054", font=("Segoe UI", 9, "bold")
+        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
 
-        # Fundo fixo para não sumir
-        frame_bottom_area = tk.Frame(janela_comp)
-        frame_bottom_area.pack(side=tk.BOTTOM, fill=tk.X, padx=15, pady=10)
-        
-        frame_botoes = tk.Frame(frame_bottom_area)
-        frame_botoes.pack(side=tk.TOP, fill=tk.X, pady=(0, 5))
-        
-        lbl_status = tk.Label(frame_bottom_area, text="Status: Aguardando iniciar...", font=("Segoe UI", 10, "italic"), fg="#7f8c8d")
-        lbl_status.pack(side=tk.TOP)
+        entrada_origem = tk.Entry(
+            config, font=("Segoe UI", 9), relief=tk.SOLID,
+            bd=1, bg="white", fg="#243447"
+        )
+        entrada_origem.grid(row=1, column=0, sticky="ew", padx=(0, 6), ipady=5)
 
-        # Meio (Tabela)
-        colunas = ("status", "mes", "unidade", "quem", "assunto")
-        tree_comp = ttk.Treeview(janela_comp, columns=colunas, show="headings", height=8)
-        tree_comp.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=15, pady=(5, 0))
-        
-        tree_comp.heading("status", text="Análise (Status)")
-        tree_comp.heading("mes", text="Mês")
-        tree_comp.heading("unidade", text="Unidade")
-        tree_comp.heading("quem", text="Setor")
-        tree_comp.heading("assunto", text="Assunto / Conteúdo")
-        
-        tree_comp.column("status", width=120, anchor="center")
-        tree_comp.column("mes", width=80, anchor="center")
-        tree_comp.column("unidade", width=120, anchor="center")
-        tree_comp.column("quem", width=100, anchor="center")
-        tree_comp.column("assunto", width=450)
-        
-        tree_comp.tag_configure("nova", foreground="#27ae60", font=("Segoe UI", 9, "bold"))
-        tree_comp.tag_configure("repetida", foreground="#c0392b", font=("Segoe UI", 9, "strike"))
-        
-        linhas_novas_para_exportar = []
+        def definir_origem(caminho):
+            entrada_origem.delete(0, tk.END)
+            entrada_origem.insert(0, os.path.normpath(caminho))
 
-        def analisar_planilhas():
-            p1_path = os.path.normpath(entry_p1.get().strip())
-            p2_path = os.path.normpath(entry_p2.get().strip())
-            aba_p2 = entry_aba_comp.get().strip()
-            
-            if not p1_path or p1_path == "." or not os.path.exists(p1_path):
-                messagebox.showerror("Erro de Arquivo", "A Planilha Nova (Planilha 1) não foi encontrada.\nVerifique o caminho.", parent=janela_comp)
-                return
-            if not p2_path or p2_path == "." or not os.path.exists(p2_path):
-                messagebox.showerror("Erro de Arquivo", "A Planilha Master (Planilha 2) não foi encontrada.\nVerifique o caminho.", parent=janela_comp)
-                return
-                
-            # FEEDBACK DE AÇÃO IMEDIATO! Mostra que o botão funciona.
-            messagebox.showinfo("Iniciando Análise", "O cruzamento de dados vai começar agora.\n\nPor favor, aguarde alguns segundos. O botão ficará cinza enquanto o computador trabalha.", parent=janela_comp)
-            
-            btn_analisar.config(text="⏳ PROCESSANDO... AGUARDE", state=tk.DISABLED)
-            lbl_status.config(text="Status: Iniciando leitura da Planilha Nova...", fg="#e67e22")
-            janela_comp.update_idletasks() # Força a tela a atualizar imediatamente
-            
-            try:
-                for item in tree_comp.get_children(): tree_comp.delete(item)
-                linhas_novas_para_exportar.clear()
-                
-                try:
-                    df1 = ler_planilha_excel(p1_path, entry_aba_p1.get())
-                except Exception as e_ler:
-                    lbl_status.config(text="Status: Erro de formato no arquivo Novo.", fg="#c0392b")
-                    messagebox.showerror("Ação Necessária: Formato Incompatível", 
-                        "O programa não conseguiu ler a Planilha/Pasta Nova.\n\n"
-                        "Se for arquivo .xls antigo ou relatório de sistema, abra no Excel e salve como .xlsx.\n\n"
-                        f"Detalhe técnico:\n{e_ler}", parent=janela_comp)
-                    return
-                if df1.empty:
-                    messagebox.showwarning("Nada encontrado", "A planilha selecionada está vazia ou não possui linhas para analisar.", parent=janela_comp)
-                    return
-                    
-                lbl_status.config(text="Status: Lendo Planilha Master (Isso pode demorar dependendo do tamanho)...", fg="#2980b9")
-                janela_comp.update_idletasks()
+        def escolher_arquivo():
+            caminho = filedialog.askopenfilename(
+                parent=janela, title="Selecione a planilha recebida",
+                filetypes=[("Planilhas Excel", "*.xlsx *.xls *.xlsm")]
+            )
+            if caminho:
+                definir_origem(caminho)
 
-                wb = load_workbook(p2_path, data_only=True)
-                if aba_p2 not in wb.sheetnames:
-                    messagebox.showerror("Erro de Aba", f"A aba '{aba_p2}' não foi encontrada na sua planilha Master.", parent=janela_comp)
-                    return
-                ws = wb[aba_p2]
-                
-                dados_master = []
-                assinaturas_master = set()
-                assinaturas_novas_vistas = set()
-                for i, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                    if i == 1 or not any(row): continue 
-                    mes = row[0] if len(row)>0 else ""
-                    unid = row[1] if len(row)>1 else ""
-                    quem = row[2] if len(row)>2 else ""
-                    ass = row[3] if len(row)>3 else ""
-                    resol = row[4] if len(row)>4 else ""
-                    assinatura = montar_assinatura_linha(mes, unid, quem, ass, resol)
-                    dados_master.append((
-                        normalizar_texto_comparacao(mes), normalizar_texto_comparacao(unid),
-                        normalizar_texto_comparacao(quem), normalizar_texto_comparacao(ass),
-                        normalizar_texto_comparacao(resol), assinatura
-                    ))
-                    assinaturas_master.add(assinatura)
-                    
-                lbl_status.config(text="Status: Separando o que já existe do que é novo...", fg="#8e44ad")
-                janela_comp.update_idletasks()
+        def escolher_pasta():
+            caminho = filedialog.askdirectory(
+                parent=janela, title="Selecione a pasta com planilhas recebidas",
+                mustexist=True
+            )
+            if caminho:
+                definir_origem(caminho)
 
-                total_repetidas = 0
-                for idx, row in df1.iterrows():
-                    val_mes = obter_valor_linha(row, 0)
-                    val_unid = obter_valor_linha(row, 1)
-                    val_quem = obter_valor_linha(row, 2)
-                    val_assunto = obter_valor_linha(row, 3)
-                    val_resol = obter_valor_linha(row, 4)
-                    
-                    if val_mes.upper() == "MÊS" or val_unid.upper() == "UNIDADE":
+        tk.Button(
+            config, text="📄 Arquivo", bg=azul_botao, fg="white",
+            activebackground="#1d5d85", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=10, pady=6,
+            command=escolher_arquivo
+        ).grid(row=1, column=1, padx=3)
+
+        tk.Button(
+            config, text="📁 Pasta", bg="#64748b", fg="white",
+            activebackground="#475569", relief=tk.FLAT,
+            font=("Segoe UI", 8, "bold"), padx=10, pady=6,
+            command=escolher_pasta
+        ).grid(row=1, column=2, padx=3)
+
+        tk.Label(
+            config, text="Aba de origem (opcional; vazia = todas as abas)",
+            bg="white", fg="#667085", font=("Segoe UI", 8)
+        ).grid(row=2, column=0, sticky="w", pady=(8, 2))
+
+        entrada_aba_origem = tk.Entry(
+            config, width=24, font=("Segoe UI", 9), relief=tk.SOLID, bd=1
+        )
+        entrada_aba_origem.grid(row=3, column=0, sticky="w", ipady=3)
+
+        master_configurada = self.entry_arquivo_saida.get().strip()
+        if not os.path.splitext(master_configurada)[1]:
+            master_configurada += ".xlsx"
+
+        quadro_master = tk.Frame(config, bg="#f8fafc", padx=10, pady=8)
+        quadro_master.grid(row=2, column=1, rowspan=2, columnspan=2,
+                           sticky="nsew", padx=(16, 0), pady=(5, 0))
+        tk.Label(
+            quadro_master, text="PLANILHA MASTER DO ESTÚDIO",
+            bg="#f8fafc", fg="#344054", font=("Segoe UI", 8, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            quadro_master, text=master_configurada or "Não configurada",
+            bg="#f8fafc", fg="#475569", font=("Segoe UI", 8),
+            justify=tk.LEFT, anchor="w", wraplength=570
+        ).pack(fill=tk.X, anchor="w", pady=(3, 0))
+
+        config.grid_columnconfigure(0, weight=1)
+        tk.Label(
+            config, text="Aba/Ano da Master",
+            bg="white", fg="#344054", font=("Segoe UI", 8, "bold")
+        ).grid(row=4, column=0, sticky="w", pady=(8, 2))
+
+        entrada_aba_master = tk.Entry(
+            config, width=14, font=("Segoe UI", 9, "bold"),
+            relief=tk.SOLID, bd=1, justify=tk.CENTER
+        )
+        entrada_aba_master.insert(0, self.entry_aba.get().strip() or "Geral")
+        entrada_aba_master.grid(row=5, column=0, sticky="w", ipady=3)
+
+        tk.Label(
+            config,
+            text="Compara Mês, Unidade, Setor, Assunto e Resolução. A origem não é alterada.",
+            bg="white", fg="#667085", font=("Segoe UI", 8)
+        ).grid(row=5, column=1, columnspan=2, sticky="w", padx=(16, 0))
+
+        resumo = tk.Frame(janela, bg=fundo, padx=10)
+        resumo.pack(fill=tk.X, padx=10)
+        cards = {}
+        for chave, titulo, cor in [
+            ("total", "REGISTROS ANALISADOS", "#344054"),
+            ("novas", "NOVAS PARA IMPORTAR", "#196f3d"),
+            ("repetidas", "JÁ CADASTRADAS", "#b45309")
+        ]:
+            card = tk.Frame(
+                resumo, bg="white", padx=13, pady=7,
+                highlightbackground=borda, highlightthickness=1
+            )
+            card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=4)
+            tk.Label(
+                card, text=titulo, bg="white", fg="#667085",
+                font=("Segoe UI", 8, "bold")
+            ).pack(anchor="w")
+            valor = tk.Label(
+                card, text="—", bg="white", fg=cor,
+                font=("Segoe UI", 18, "bold")
+            )
+            valor.pack(anchor="w")
+            cards[chave] = valor
+
+        filtros = tk.Frame(janela, bg="white", padx=12, pady=8)
+        filtros.pack(fill=tk.X, padx=14, pady=(5, 7))
+
+        tk.Label(
+            filtros, text="Mostrar", bg="white", fg="#344054",
+            font=("Segoe UI", 8, "bold")
+        ).pack(side=tk.LEFT)
+
+        var_filtro = tk.StringVar(value="Todos")
+        combo_filtro = ttk.Combobox(
+            filtros, textvariable=var_filtro,
+            values=["Todos", "Somente novas", "Somente repetidas"],
+            state="readonly", width=17
+        )
+        combo_filtro.pack(side=tk.LEFT, padx=(7, 12))
+
+        var_busca = tk.StringVar()
+        tk.Label(
+            filtros, text="Filtrar resultados", bg="white",
+            fg="#344054", font=("Segoe UI", 8, "bold")
+        ).pack(side=tk.LEFT)
+        entrada_busca = tk.Entry(
+            filtros, textvariable=var_busca, width=30,
+            font=("Segoe UI", 9), relief=tk.SOLID, bd=1
+        )
+        entrada_busca.pack(side=tk.LEFT, padx=7, ipady=3)
+
+        lbl_contagem = tk.Label(
+            filtros, text="Aguardando análise",
+            bg="white", fg="#667085", font=("Segoe UI", 8)
+        )
+        lbl_contagem.pack(side=tk.RIGHT)
+
+        frame_tabela = tk.Frame(janela, bg="white")
+        frame_tabela.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 8))
+
+        colunas = ("status", "origem", "mes", "unidade", "setor", "assunto")
+        tree = ttk.Treeview(
+            frame_tabela, columns=colunas, show="headings",
+            style="Importacao.Treeview", selectmode="browse"
+        )
+        titulos = {
+            "status": "Resultado", "origem": "Arquivo / Aba",
+            "mes": "Mês", "unidade": "Unidade",
+            "setor": "Quem / Setor", "assunto": "Resumo do assunto"
+        }
+        larguras = {
+            "status": (105, 90), "origem": (195, 135),
+            "mes": (90, 70), "unidade": (155, 110),
+            "setor": (165, 115), "assunto": (430, 220)
+        }
+        for coluna in colunas:
+            tree.heading(coluna, text=titulos[coluna])
+            tree.column(
+                coluna, width=larguras[coluna][0],
+                minwidth=larguras[coluna][1],
+                anchor="center" if coluna in ("status", "mes") else "w",
+                stretch=(coluna == "assunto")
+            )
+
+        scroll_y = ttk.Scrollbar(frame_tabela, orient=tk.VERTICAL, command=tree.yview)
+        scroll_x = ttk.Scrollbar(frame_tabela, orient=tk.HORIZONTAL, command=tree.xview)
+        tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+        frame_tabela.grid_rowconfigure(0, weight=1)
+        frame_tabela.grid_columnconfigure(0, weight=1)
+        tree.tag_configure("nova", foreground="#196f3d", background="#f0fdf4")
+        tree.tag_configure("repetida", foreground="#92400e", background="#fffbeb")
+
+        rodape = tk.Frame(janela, bg=fundo, padx=14, pady=8)
+        rodape.pack(fill=tk.X)
+        lbl_status = tk.Label(
+            rodape, text="Selecione uma planilha ou pasta para começar.",
+            bg=fundo, fg="#667085", font=("Segoe UI", 9), anchor="w"
+        )
+        lbl_status.pack(fill=tk.X)
+        progresso = ttk.Progressbar(
+            rodape, orient=tk.HORIZONTAL, mode="determinate", maximum=100
+        )
+        progresso.pack(fill=tk.X, pady=(5, 8))
+        acoes = tk.Frame(rodape, bg=fundo)
+        acoes.pack(fill=tk.X)
+
+        resultados = []
+        novas_para_importar = []
+        estado = {"analisada": False, "master": "", "aba": "", "mtime": None}
+
+        def atualizar_resultados(*args):
+            tree.delete(*tree.get_children())
+            filtro = var_filtro.get()
+            termo = normalizar_texto_comparacao(var_busca.get())
+            exibidos = 0
+
+            for indice, registro in enumerate(resultados):
+                if filtro == "Somente novas" and registro["status"] != "NOVA":
+                    continue
+                if filtro == "Somente repetidas" and registro["status"] != "REPETIDA":
+                    continue
+                texto = " ".join(
+                    str(registro.get(campo, ""))
+                    for campo in ("origem", "mes", "unidade", "quem", "assunto", "resolucao")
+                )
+                if termo and termo not in normalizar_texto_comparacao(texto):
+                    continue
+
+                resumo_assunto = registro["assunto"].replace("\n", " ")
+                if len(resumo_assunto) > 110:
+                    resumo_assunto = resumo_assunto[:110] + "..."
+                tree.insert(
+                    "", tk.END, iid=str(indice),
+                    values=(
+                        registro["status"], registro["origem"],
+                        registro["mes"], registro["unidade"],
+                        registro["quem"], resumo_assunto
+                    ),
+                    tags=("nova" if registro["status"] == "NOVA" else "repetida",)
+                )
+                exibidos += 1
+            lbl_contagem.config(text=f"Exibindo {exibidos} de {len(resultados)} registros")
+
+        combo_filtro.bind("<<ComboboxSelected>>", atualizar_resultados)
+        entrada_busca.bind("<KeyRelease>", atualizar_resultados)
+
+        def listar_arquivos(caminho):
+            extensoes = {".xlsx", ".xls", ".xlsm"}
+            if os.path.isfile(caminho):
+                if os.path.splitext(caminho)[1].lower() not in extensoes:
+                    raise ValueError("Escolha um arquivo Excel (.xlsx, .xls ou .xlsm).")
+                return [os.path.abspath(caminho)]
+            if not os.path.isdir(caminho):
+                raise FileNotFoundError("O caminho selecionado não existe ou não está acessível.")
+
+            encontrados = []
+            ignorar = {".git", "__pycache__", "$RECYCLE.BIN", "System Volume Information"}
+            for raiz, pastas, nomes in os.walk(caminho):
+                pastas[:] = [
+                    pasta for pasta in pastas
+                    if pasta not in ignorar and not pasta.startswith(".")
+                ]
+                for nome in nomes:
+                    if nome.startswith("~$") or nome.startswith("."):
                         continue
-                        
-                    if not val_mes and not val_unid and not val_assunto: continue
-                    
-                    assinatura_atual = montar_assinatura_linha(val_mes, val_unid, val_quem, val_assunto, val_resol)
-                    is_dup = assinatura_atual in assinaturas_master or assinatura_atual in assinaturas_novas_vistas
-                    # Se não for exatamente igual, faz uma comparação inteligente por campos principais.
-                    if not is_dup:
-                        n_mes = normalizar_texto_comparacao(val_mes)
-                        n_unid = normalizar_texto_comparacao(val_unid)
-                        n_quem = normalizar_texto_comparacao(val_quem)
-                        n_assunto = normalizar_texto_comparacao(val_assunto)
-                        n_resol = normalizar_texto_comparacao(val_resol)
-                        for m_mes, m_unid, m_quem, m_ass, m_resol, _assinatura in dados_master:
-                            campos_principais_iguais = n_mes == m_mes and n_unid == m_unid and n_quem == m_quem
-                            assunto_parecido = bool(n_assunto and m_ass and difflib.SequenceMatcher(None, n_assunto, m_ass).ratio() >= 0.85)
-                            resolucao_parecida = (not n_resol and not m_resol) or bool(n_resol and m_resol and difflib.SequenceMatcher(None, n_resol, m_resol).ratio() >= 0.85)
-                            if campos_principais_iguais and assunto_parecido and resolucao_parecida:
-                                is_dup = True
-                                break
-                                
-                    assunto_resumo = val_assunto.replace('\n', ' ')[:80] + "..." if len(val_assunto)>80 else val_assunto.replace('\n', ' ')
-                    
-                    if is_dup:
-                        total_repetidas += 1
-                        valores_linha = ("REPETIDA", val_mes, val_unid, val_quem, assunto_resumo)
-                        tree_comp.insert("", tk.END, values=valores_linha, tags=("repetida",))
+                    if os.path.splitext(nome)[1].lower() in extensoes:
+                        encontrados.append(os.path.abspath(os.path.join(raiz, nome)))
+            return sorted(encontrados, key=lambda valor: valor.lower())
+
+        def analisar():
+            origem = os.path.normpath(entrada_origem.get().strip())
+            master = os.path.normpath(self.entry_arquivo_saida.get().strip())
+            if not os.path.splitext(master)[1]:
+                master += ".xlsx"
+            master = os.path.abspath(master)
+            aba_master = entrada_aba_master.get().strip() or "Geral"
+            aba_origem = entrada_aba_origem.get().strip() or None
+
+            if not origem:
+                messagebox.showwarning(
+                    "Origem não selecionada",
+                    "Escolha uma planilha recebida ou uma pasta.",
+                    parent=janela
+                )
+                return
+            if not master.lower().endswith(".xlsx") or not os.path.isfile(master):
+                messagebox.showerror(
+                    "Master indisponível",
+                    "A Planilha Master configurada precisa existir e estar no formato .xlsx.\n\n"
+                    "Confira o caminho no topo do Estúdio.",
+                    parent=janela
+                )
+                return
+
+            try:
+                arquivos = listar_arquivos(origem)
+            except Exception as erro:
+                messagebox.showerror("Origem inválida", str(erro), parent=janela)
+                return
+
+            master_norm = os.path.normcase(os.path.normpath(master))
+            arquivos = [
+                caminho for caminho in arquivos
+                if os.path.normcase(os.path.normpath(caminho)) != master_norm
+            ]
+            if not arquivos:
+                messagebox.showwarning(
+                    "Nenhum arquivo encontrado",
+                    "Não encontrei planilhas Excel na origem escolhida. "
+                    "A própria Planilha Master é ignorada.",
+                    parent=janela
+                )
+                return
+
+            resultados.clear()
+            novas_para_importar.clear()
+            estado["analisada"] = False
+            btn_migrar.config(state=tk.DISABLED, text="🚀 Migrar novas para a Master")
+            for card in cards.values():
+                card.config(text="—")
+            tree.delete(*tree.get_children())
+            progresso.config(value=0, maximum=100)
+            btn_analisar.config(state=tk.DISABLED, text="Analisando...")
+            lbl_status.config(text="Lendo arquivos recebidos...", fg=azul_botao)
+            janela.update_idletasks()
+
+            erros = []
+            entrada = []
+            try:
+                for indice_arquivo, caminho in enumerate(arquivos, start=1):
+                    lbl_status.config(
+                        text=f"Lendo {indice_arquivo}/{len(arquivos)}: {os.path.basename(caminho)}",
+                        fg=azul_botao
+                    )
+                    janela.update_idletasks()
+                    try:
+                        df = ler_planilha_excel(caminho, aba_origem)
+                        if df is None or df.empty:
+                            erros.append(f"{os.path.basename(caminho)}: sem dados")
+                            continue
+
+                        for _, linha in df.iterrows():
+                            mes = obter_valor_linha(linha, 0)
+                            unidade = obter_valor_linha(linha, 1)
+                            quem = obter_valor_linha(linha, 2)
+                            assunto = obter_valor_linha(linha, 3)
+                            resolucao = obter_valor_linha(linha, 4)
+
+                            if mes.upper().replace("Ê", "E") == "MES" and unidade.upper() == "UNIDADE":
+                                continue
+                            if not any([mes, unidade, quem, assunto, resolucao]):
+                                continue
+
+                            nome_aba = ""
+                            if "__aba_origem__" in linha.index:
+                                nome_aba = str(linha.get("__aba_origem__", "")).strip()
+                            elif aba_origem:
+                                nome_aba = aba_origem
+
+                            nome_origem = os.path.basename(caminho)
+                            if nome_aba:
+                                nome_origem += f" · {nome_aba}"
+
+                            entrada.append({
+                                "origem": nome_origem,
+                                "mes": mes, "unidade": unidade,
+                                "quem": quem, "assunto": assunto,
+                                "resolucao": resolucao
+                            })
+                    except Exception as erro_arquivo:
+                        erros.append(f"{os.path.basename(caminho)}: {erro_arquivo}")
+
+                if not entrada:
+                    detalhe = "\n".join(erros[:6])
+                    raise ValueError(
+                        "Não encontrei linhas válidas para comparar.\n\n"
+                        "Confira se as cinco primeiras colunas seguem esta ordem: "
+                        "Mês, Unidade, Quem/Setor, Assunto e Resolução.\n\n" + detalhe
+                    )
+
+                lbl_status.config(
+                    text=f"Comparando {len(entrada)} registros com a aba '{aba_master}'...",
+                    fg=azul_botao
+                )
+                progresso.config(value=0, maximum=max(1, len(entrada)))
+                janela.update_idletasks()
+
+                wb_master = load_workbook(master, data_only=True, read_only=True)
+                try:
+                    if aba_master not in wb_master.sheetnames:
+                        raise ValueError(f"A aba '{aba_master}' não existe na Planilha Master.")
+                    ws = wb_master[aba_master]
+                    assinaturas_master = set()
+                    grupos_master = {}
+
+                    for numero, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                        if numero == 1:
+                            continue
+                        if not any(valor is not None and str(valor).strip() for valor in row):
+                            continue
+                        valores = [
+                            row[posicao] if len(row) > posicao else ""
+                            for posicao in range(5)
+                        ]
+                        mes_m, unidade_m, quem_m, assunto_m, resolucao_m = valores
+                        assinatura = montar_assinatura_linha(
+                            mes_m, unidade_m, quem_m, assunto_m, resolucao_m
+                        )
+                        assinaturas_master.add(assinatura)
+                        chave = (
+                            normalizar_texto_comparacao(mes_m),
+                            normalizar_texto_comparacao(unidade_m),
+                            normalizar_texto_comparacao(quem_m)
+                        )
+                        grupos_master.setdefault(chave, []).append((
+                            normalizar_texto_comparacao(assunto_m),
+                            normalizar_texto_comparacao(resolucao_m)
+                        ))
+                finally:
+                    wb_master.close()
+
+                assinaturas_vistas = set()
+                grupos_vistos = {}
+                repetidas = 0
+
+                for indice, registro in enumerate(entrada, start=1):
+                    assinatura = montar_assinatura_linha(
+                        registro["mes"], registro["unidade"], registro["quem"],
+                        registro["assunto"], registro["resolucao"]
+                    )
+                    chave = (
+                        normalizar_texto_comparacao(registro["mes"]),
+                        normalizar_texto_comparacao(registro["unidade"]),
+                        normalizar_texto_comparacao(registro["quem"])
+                    )
+                    duplicada = (
+                        assinatura in assinaturas_master
+                        or assinatura in assinaturas_vistas
+                    )
+
+                    if not duplicada:
+                        assunto_novo = normalizar_texto_comparacao(registro["assunto"])
+                        resolucao_nova = normalizar_texto_comparacao(registro["resolucao"])
+                        candidatos = grupos_master.get(chave, []) + grupos_vistos.get(chave, [])
+                        if assunto_novo:
+                            for assunto_existente, resolucao_existente in candidatos:
+                                parecido_assunto = (
+                                    bool(assunto_existente)
+                                    and difflib.SequenceMatcher(
+                                        None, assunto_novo, assunto_existente
+                                    ).ratio() >= 0.85
+                                )
+                                parecido_resolucao = (
+                                    (not resolucao_nova and not resolucao_existente)
+                                    or (
+                                        bool(resolucao_nova and resolucao_existente)
+                                        and difflib.SequenceMatcher(
+                                            None, resolucao_nova, resolucao_existente
+                                        ).ratio() >= 0.85
+                                    )
+                                )
+                                if parecido_assunto and parecido_resolucao:
+                                    duplicada = True
+                                    break
+
+                    registro["status"] = "REPETIDA" if duplicada else "NOVA"
+                    resultados.append(registro)
+                    if duplicada:
+                        repetidas += 1
                     else:
-                        valores_linha = ("NOVA", val_mes, val_unid, val_quem, assunto_resumo)
-                        tree_comp.insert("", tk.END, values=valores_linha, tags=("nova",))
-                        linhas_novas_para_exportar.append({
-                            "MÊS": val_mes,
-                            "UNIDADE": val_unid,
-                            "QUEM": val_quem,
-                            "ASSUNTO DA RECLAMAÇÃO": val_assunto,
-                            "RESOLUÇÃO DA RECLAMAÇÃO": val_resol,
+                        novas_para_importar.append({
+                            "MÊS": registro["mes"],
+                            "UNIDADE": registro["unidade"],
+                            "QUEM": registro["quem"],
+                            "ASSUNTO DA RECLAMAÇÃO": registro["assunto"],
+                            "RESOLUÇÃO DA RECLAMAÇÃO": registro["resolucao"],
                             "TAG": ""
                         })
-                        assinaturas_novas_vistas.add(assinatura_atual)
-                        
-                lbl_status.config(text=f"Status: Análise concluída! {len(linhas_novas_para_exportar)} novas e {total_repetidas} repetidas.", fg="#27ae60")
-                messagebox.showinfo("✅ Concluído", f"Análise Finalizada!\n\nNOVAS para migrar: {len(linhas_novas_para_exportar)}\nREPETIDAS ignoradas: {total_repetidas}", parent=janela_comp)
 
-            except Exception as e:
-                lbl_status.config(text="Status: Ocorreu um erro.", fg="#c0392b")
-                messagebox.showerror("Erro Crítico", f"Ocorreu um erro desconhecido ao comparar as planilhas:\n\n{e}", parent=janela_comp)
+                    assinaturas_vistas.add(assinatura)
+                    grupos_vistos.setdefault(chave, []).append((
+                        normalizar_texto_comparacao(registro["assunto"]),
+                        normalizar_texto_comparacao(registro["resolucao"])
+                    ))
+
+                    if indice % 30 == 0 or indice == len(entrada):
+                        progresso.config(value=indice)
+                        lbl_status.config(
+                            text=f"Comparando registros: {indice} de {len(entrada)}",
+                            fg=azul_botao
+                        )
+                        janela.update_idletasks()
+
+                novas = len(novas_para_importar)
+                cards["total"].config(text=str(len(resultados)))
+                cards["novas"].config(text=str(novas))
+                cards["repetidas"].config(text=str(repetidas))
+                atualizar_resultados()
+
+                estado["analisada"] = True
+                estado["master"] = master
+                estado["aba"] = aba_master
+                estado["mtime"] = os.path.getmtime(master)
+
+                if novas:
+                    btn_migrar.config(
+                        state=tk.NORMAL,
+                        text=f"🚀 Inserir {novas} nova(s) na Master"
+                    )
+                else:
+                    btn_migrar.config(
+                        state=tk.DISABLED,
+                        text="Nenhum registro novo para inserir"
+                    )
+
+                texto_status = f"Concluído: {novas} nova(s) e {repetidas} repetida(s)."
+                if erros:
+                    texto_status += f" {len(erros)} arquivo(s)/aba(s) ignorado(s)."
+                    messagebox.showwarning(
+                        "Análise concluída com ressalvas",
+                        "Alguns arquivos não puderam ser lidos:\n\n"
+                        + "\n".join(erros[:6])
+                        + (f"\n\nE mais {len(erros) - 6} ocorrência(s)." if len(erros) > 6 else ""),
+                        parent=janela
+                    )
+                lbl_status.config(
+                    text=texto_status,
+                    fg="#b45309" if erros else "#196f3d"
+                )
+
+            except PermissionError:
+                lbl_status.config(text="Feche a Planilha Master no Excel e tente novamente.", fg="#b45309")
+                messagebox.showerror(
+                    "Master em uso",
+                    "Não foi possível acessar a Planilha Master. Feche o arquivo no Excel e tente novamente.",
+                    parent=janela
+                )
+            except Exception as erro:
+                lbl_status.config(text="Falha na análise.", fg="#b91c1c")
+                messagebox.showerror("Falha ao comparar", str(erro), parent=janela)
             finally:
-                btn_analisar.config(text="🔍 ANALISAR AGORA", state=tk.NORMAL)
+                btn_analisar.config(state=tk.NORMAL, text="🔍 Analisar planilhas")
 
-        def exportar_novas():
-            if not linhas_novas_para_exportar:
-                messagebox.showinfo("Aviso", "Não há nenhuma linha 'NOVA' (verde) na tabela para migrar.", parent=janela_comp)
+        def migrar_novas():
+            if not estado["analisada"]:
+                messagebox.showwarning("Análise necessária", "Execute a análise antes de importar.", parent=janela)
                 return
-                
-            resposta = messagebox.askyesno("Migração Automática", f"Tem certeza que deseja inserir as {len(linhas_novas_para_exportar)} linhas INÉDITAS diretamente na Aba '{entry_aba_comp.get()}' da sua Planilha Master?", parent=janela_comp)
-            
-            if resposta:
-                arq = os.path.normpath(entry_p2.get().strip())
-                aba = entry_aba_comp.get().strip()
-                df_novas = pd.DataFrame(linhas_novas_para_exportar)
-                
-                try:
-                    with pd.ExcelWriter(arq, engine='openpyxl', mode='a', if_sheet_exists='overlay') as writer:
-                        ultima_linha = writer.book[aba].max_row
-                        df_novas.to_excel(writer, sheet_name=aba, startrow=ultima_linha, index=False, header=False)
-                        
+            if not novas_para_importar:
+                messagebox.showinfo("Sem registros novos", "Não há reclamações novas para inserir.", parent=janela)
+                return
+
+            master_atual = os.path.normpath(self.entry_arquivo_saida.get().strip())
+            if not os.path.splitext(master_atual)[1]:
+                master_atual += ".xlsx"
+            master_atual = os.path.abspath(master_atual)
+            aba_atual = entrada_aba_master.get().strip() or "Geral"
+
+            if (
+                os.path.normcase(master_atual) != os.path.normcase(estado["master"])
+                or aba_atual != estado["aba"]
+                or not os.path.isfile(master_atual)
+                or os.path.getmtime(master_atual) != estado["mtime"]
+            ):
+                messagebox.showwarning(
+                    "Master alterada",
+                    "A Master ou a aba selecionada mudou depois da análise.\n\n"
+                    "Execute a análise novamente antes de importar para evitar duplicatas.",
+                    parent=janela
+                )
+                return
+
+            confirmado = messagebox.askyesno(
+                "Confirmar importação",
+                f"Serão inseridas {len(novas_para_importar)} reclamação(ões) novas na aba '{aba_atual}'.\n\n"
+                "As repetidas serão ignoradas. Deseja continuar?",
+                parent=janela
+            )
+            if not confirmado:
+                return
+
+            btn_migrar.config(state=tk.DISABLED, text="Inserindo...")
+            lbl_status.config(text="Gravando registros na Planilha Master...", fg=azul_botao)
+            janela.update_idletasks()
+
+            wb = None
+            try:
+                wb = load_workbook(master_atual)
+                if aba_atual not in wb.sheetnames:
+                    raise ValueError(f"A aba '{aba_atual}' não existe na Planilha Master.")
+                ws = wb[aba_atual]
+
+                for registro in novas_para_importar:
+                    ws.append([
+                        registro["MÊS"],
+                        registro["UNIDADE"],
+                        registro["QUEM"],
+                        registro["ASSUNTO DA RECLAMAÇÃO"],
+                        registro["RESOLUÇÃO DA RECLAMAÇÃO"],
+                        registro["TAG"]
+                    ])
+                    for celula in ws[ws.max_row][:6]:
+                        celula.alignment = Alignment(
+                            horizontal="center", vertical="center", wrap_text=True
+                        )
+
+                wb.save(master_atual)
+                wb.close()
+                wb = None
+
+                self.entry_aba.delete(0, tk.END)
+                self.entry_aba.insert(0, aba_atual)
+                self.salvar_config()
+                quantidade = len(novas_para_importar)
+
+                messagebox.showinfo(
+                    "Importação concluída",
+                    f"{quantidade} reclamação(ões) nova(s) foram adicionadas à aba '{aba_atual}'.",
+                    parent=janela
+                )
+                janela.destroy()
+
+            except PermissionError:
+                messagebox.showerror(
+                    "Planilha em uso",
+                    "A Planilha Master está aberta no Excel ou sem permissão de gravação.\n\n"
+                    "Feche o Excel e tente novamente.",
+                    parent=janela
+                )
+                btn_migrar.config(
+                    state=tk.NORMAL,
+                    text=f"🚀 Inserir {len(novas_para_importar)} nova(s) na Master"
+                )
+            except Exception as erro:
+                messagebox.showerror("Erro na importação", str(erro), parent=janela)
+                btn_migrar.config(
+                    state=tk.NORMAL,
+                    text=f"🚀 Inserir {len(novas_para_importar)} nova(s) na Master"
+                )
+            finally:
+                if wb is not None:
                     try:
-                        wb = load_workbook(arq)
-                        ws = wb[aba]
-                        estilo_alinhamento = Alignment(horizontal='center', vertical='center', wrap_text=True)
-                        for row in ws.iter_rows():
-                            for cell in row: cell.alignment = estilo_alinhamento
-                        wb.save(arq)
-                    except: pass
-                    
-                    messagebox.showinfo("Sucesso Total", "A Mágica foi feita!\n\nTodas as reclamações novas foram enviadas e formatadas na sua Master com sucesso!", parent=janela_comp)
-                    janela_comp.destroy()
-                except PermissionError:
-                    messagebox.showerror("Erro: Arquivo Aberto", "A sua planilha Master está aberta no Excel.\n\nVocê precisa fechar o Excel da Master para o programa poder transferir os dados com segurança.", parent=janela_comp)
-                except Exception as e:
-                    messagebox.showerror("Falha ao Transferir", f"Erro:\n{e}", parent=janela_comp)
+                        wb.close()
+                    except Exception:
+                        pass
 
-        btn_analisar = tk.Button(frame_botoes, text="🔍 ANALISAR AGORA", bg="#3498db", fg="white", font=("Segoe UI", 10, "bold"), command=analisar_planilhas)
+        btn_analisar = tk.Button(
+            acoes, text="🔍 Analisar planilhas",
+            bg=azul_botao, fg="white", activebackground="#1d5d85",
+            relief=tk.FLAT, font=("Segoe UI", 9, "bold"),
+            padx=14, pady=7, command=analisar
+        )
         btn_analisar.pack(side=tk.LEFT)
-        tk.Button(frame_botoes, text="🚀 MIGRAR APENAS AS 'NOVAS' PARA A MASTER", bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"), command=exportar_novas).pack(side=tk.RIGHT)
 
-    # ==============================================================================
-    # 🔎 BUSCAR, EDITAR E EXCLUIR LINHAS NA MASTER
-    # ==============================================================================
+        btn_migrar = tk.Button(
+            acoes, text="🚀 Migrar novas para a Master",
+            bg="#196f3d", fg="white", activebackground="#145a32",
+            relief=tk.FLAT, font=("Segoe UI", 9, "bold"),
+            padx=14, pady=7, state=tk.DISABLED, command=migrar_novas
+        )
+        btn_migrar.pack(side=tk.RIGHT)
+
     def abrir_busca_master(self):
         """Busca filtrável na Master, com prévia e ações sobre o registro selecionado."""
         arq = os.path.normpath(self.entry_arquivo_saida.get().strip())
