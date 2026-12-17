@@ -184,7 +184,7 @@ class AssistenteTriagem:
         self.entry_aba.pack(side=tk.LEFT, ipady=3)
 
         tk.Button(
-            frame_topo, text="⚖️  Comparar planilhas",
+            frame_topo, text="🔎  Conferir e importar",
             bg="#2874a6", fg="white", activebackground="#1d5d85",
             activeforeground="white", relief=tk.FLAT,
             font=("Segoe UI", 9, "bold"), padx=12, pady=6,
@@ -1621,12 +1621,12 @@ class AssistenteTriagem:
         self.campo_resolucao.insert(tk.END, dados_linha[5])
         
         self.lbl_modo_edicao.config(text=f"⚠️ MODO DE EDIÇÃO: Atualizando a Linha {self.linha_em_edicao} na Aba '{self.entry_aba.get()}'")
-        self.btn_salvar.config(text=f"💾 ATUALIZAR LINHA {self.linha_em_edicao} EXISTENTE", bg="#8e44ad")
+        self.btn_salvar.config(text=f"💾 ATUALIZAR LINHA {self.linha_em_edicao} EXISTENTE", bg="#2874a6")
 
     def sair_modo_edicao(self):
         self.linha_em_edicao = None
         self.lbl_modo_edicao.config(text="")
-        self.btn_salvar.config(text="💾 INSERIR NA PLANILHA MASTER", bg="#e67e22")
+        self.btn_salvar.config(text="💾  INSERIR NA PLANILHA MASTER", bg="#d97706")
 
     def limpar_campos(self):
         self.campo_unidade.delete(0, tk.END)
