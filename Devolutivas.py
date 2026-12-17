@@ -783,115 +783,368 @@ class AssistenteTriagem:
     # 🔎 BUSCAR, EDITAR E EXCLUIR LINHAS NA MASTER
     # ==============================================================================
     def abrir_busca_master(self):
-        arq = self.entry_arquivo_saida.get().strip()
-        aba = self.entry_aba.get().strip()
-        
-        if not arq.endswith('.xlsx'): arq += '.xlsx'
-        if not os.path.exists(arq):
-            messagebox.showwarning("Aviso", "A Planilha Master ainda não existe. Salve alguma reclamação primeiro antes de buscar.", parent=self.janela_dialogo_ativa())
+        """Busca filtrável na Master, com prévia e ações sobre o registro selecionado."""
+        arq = os.path.normpath(self.entry_arquivo_saida.get().strip())
+        aba = self.entry_aba.get().strip() or "Geral"
+        if not os.path.splitext(arq)[1]:
+            arq += ".xlsx"
+
+        if not arq.lower().endswith(".xlsx") or not os.path.isfile(arq):
+            messagebox.showwarning(
+                "Planilha não encontrada",
+                "Confira o caminho e o formato .xlsx da Planilha Master.",
+                parent=self.janela_dialogo_ativa()
+            )
             return
-            
+
+        dados_master = []
+        wb = None
         try:
-            wb = load_workbook(arq, data_only=True)
+            wb = load_workbook(arq, data_only=True, read_only=True)
             if aba not in wb.sheetnames:
-                messagebox.showwarning("Aviso", f"A aba '{aba}' ainda não existe na planilha.", parent=self.janela_dialogo_ativa())
+                messagebox.showwarning(
+                    "Aba não encontrada",
+                    f"A aba '{aba}' ainda não existe na Planilha Master.",
+                    parent=self.janela_dialogo_ativa()
+                )
                 return
+
             ws = wb[aba]
-            
-            dados_master = []
-            for i, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                if i == 1: continue 
-                if not any(row): continue 
-                
-                mes = str(row[0]) if len(row)>0 and row[0] is not None else ""
-                unid = str(row[1]) if len(row)>1 and row[1] is not None else ""
-                quem = str(row[2]) if len(row)>2 and row[2] is not None else ""
-                assunto = str(row[3]) if len(row)>3 and row[3] is not None else ""
-                resol = str(row[4]) if len(row)>4 and row[4] is not None else ""
-                
-                dados_master.append((i, mes, unid, quem, assunto, resol))
-                
-        except Exception as e:
-            messagebox.showerror("Erro", f"Falha ao ler planilha. Ela está aberta no Excel?\n\n{e}", parent=self.janela_dialogo_ativa())
+            for indice, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                if indice == 1:
+                    continue
+                if not any(valor is not None and str(valor).strip() for valor in row):
+                    continue
+                valores = [
+                    str(row[coluna]).strip() if len(row) > coluna and row[coluna] is not None else ""
+                    for coluna in range(5)
+                ]
+                dados_master.append((indice, *valores))
+        except Exception as erro:
+            messagebox.showerror(
+                "Erro ao ler a Master",
+                f"Não consegui abrir a aba '{aba}'.\n\n{erro}",
+                parent=self.janela_dialogo_ativa()
+            )
             return
-            
+        finally:
+            if wb is not None:
+                try:
+                    wb.close()
+                except Exception:
+                    pass
+
         janela_busca = tk.Toplevel(self.root)
-        janela_busca.title("Buscar Reclamação na Planilha")
-        janela_busca.geometry("1000x600")
+        janela_busca.title("Buscar, revisar e editar reclamações")
+        janela_busca.geometry("1220x740")
+        janela_busca.minsize(1000, 640)
         self.exibir_janela_secundaria(janela_busca)
-        
-        frame_top = tk.Frame(janela_busca, pady=10, padx=15)
-        frame_top.pack(fill=tk.X)
-        tk.Label(frame_top, text="Buscar (Assunto, Setor ou Unidade):", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
-        entry_filtro = tk.Entry(frame_top, width=40, font=("Segoe UI", 11))
-        entry_filtro.pack(side=tk.LEFT, padx=10)
-        entry_filtro.focus()
-        
+
+        cor_azul = "#172b4d"
+        cor_fundo = "#f3f6fa"
+        cor_borda = "#d8e0e8"
+
+        estilo = ttk.Style()
+        estilo.configure(
+            "BuscaMaster.Treeview",
+            background="white", foreground="#243447",
+            fieldbackground="white", rowheight=28,
+            font=("Segoe UI", 9)
+        )
+        estilo.configure(
+            "BuscaMaster.Treeview.Heading",
+            background="#e8edf4", foreground="#172b4d",
+            font=("Segoe UI", 9, "bold"), padding=(7, 7)
+        )
+        estilo.map(
+            "BuscaMaster.Treeview",
+            background=[("selected", "#dbeafe")],
+            foreground=[("selected", "#172b4d")]
+        )
+
+        topo = tk.Frame(janela_busca, bg=cor_azul, padx=18, pady=13)
+        topo.pack(fill=tk.X)
+        tk.Label(
+            topo, text="BUSCAR NA PLANILHA MASTER",
+            bg=cor_azul, fg="white", font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            topo, text=f"Aba: {aba}  •  {os.path.basename(arq)}",
+            bg=cor_azul, fg="#d5dfeb", font=("Segoe UI", 8)
+        ).pack(anchor="w", pady=(3, 0))
+
+        filtros = tk.Frame(
+            janela_busca, bg="white", padx=14, pady=10,
+            highlightbackground=cor_borda, highlightthickness=1
+        )
+        filtros.pack(fill=tk.X, padx=14, pady=10)
+
+        tk.Label(
+            filtros, text="Pesquisar", bg="white", fg="#344054",
+            font=("Segoe UI", 9, "bold")
+        ).pack(side=tk.LEFT)
+
+        var_busca = tk.StringVar()
+        entry_filtro = tk.Entry(
+            filtros, textvariable=var_busca, width=38,
+            font=("Segoe UI", 10), relief=tk.SOLID, bd=1
+        )
+        entry_filtro.pack(side=tk.LEFT, padx=(8, 14), ipady=4)
+
+        tk.Label(
+            filtros, text="Mês", bg="white", fg="#344054",
+            font=("Segoe UI", 9, "bold")
+        ).pack(side=tk.LEFT)
+
+        meses = sorted({d[1] for d in dados_master if d[1]}, key=lambda v: v.casefold())
+        var_mes = tk.StringVar(value="Todos")
+        combo_mes = ttk.Combobox(
+            filtros, textvariable=var_mes,
+            values=["Todos"] + meses, state="readonly", width=18
+        )
+        combo_mes.pack(side=tk.LEFT, padx=(7, 12))
+
+        lbl_contagem = tk.Label(
+            filtros, text="", bg="white", fg="#667085",
+            font=("Segoe UI", 8)
+        )
+        lbl_contagem.pack(side=tk.RIGHT, padx=4)
+
+        # Lista à esquerda e prévia completa à direita.
+        principal = ttk.PanedWindow(janela_busca, orient=tk.HORIZONTAL)
+        principal.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 8))
+
+        frame_lista = tk.LabelFrame(
+            principal, text="  RECLAMAÇÕES ENCONTRADAS  ",
+            bg="white", fg="#344054", font=("Segoe UI", 9, "bold"),
+            padx=8, pady=8
+        )
+        principal.add(frame_lista, weight=7)
+
         colunas = ("linha", "mes", "unidade", "quem", "assunto")
-        tree = ttk.Treeview(janela_busca, columns=colunas, show="headings", height=15)
-        tree.pack(fill=tk.BOTH, expand=True, padx=15, pady=5)
-        
-        tree.heading("linha", text="Linha")
-        tree.heading("mes", text="Mês")
-        tree.heading("unidade", text="Unidade")
-        tree.heading("quem", text="Quem/Setor")
-        tree.heading("assunto", text="Resumo do Assunto")
-        
-        tree.column("linha", width=50, anchor="center")
-        tree.column("mes", width=80, anchor="center")
-        tree.column("unidade", width=120, anchor="center")
-        tree.column("quem", width=120, anchor="center")
-        tree.column("assunto", width=500)
-        
-        def popular_tabela(filtro=""):
-            for item in tree.get_children(): tree.delete(item)
-            for d in dados_master:
-                texto_busca = f"{d[1]} {d[2]} {d[3]} {d[4]} {d[5]}".lower()
-                if filtro.lower() in texto_busca:
-                    assunto_resumo = d[4].replace('\n', ' ')[:80] + "..." if len(d[4]) > 80 else d[4].replace('\n', ' ')
-                    tree.insert("", tk.END, iid=str(d[0]), values=(d[0], d[1], d[2], d[3], assunto_resumo))
-                    
-        popular_tabela()
-        entry_filtro.bind("<KeyRelease>", lambda e: popular_tabela(entry_filtro.get()))
-        
-        frame_botoes_busca = tk.Frame(janela_busca, pady=10)
-        frame_botoes_busca.pack(fill=tk.X)
+        tree = ttk.Treeview(
+            frame_lista, columns=colunas, show="headings",
+            style="BuscaMaster.Treeview", selectmode="browse"
+        )
+        for coluna, titulo in [
+            ("linha", "Linha"), ("mes", "Mês"),
+            ("unidade", "Unidade"), ("quem", "Quem / Setor"),
+            ("assunto", "Resumo do assunto")
+        ]:
+            tree.heading(coluna, text=titulo)
+
+        tree.column("linha", width=58, minwidth=50, anchor="center", stretch=False)
+        tree.column("mes", width=90, minwidth=75, anchor="center", stretch=False)
+        tree.column("unidade", width=135, minwidth=100)
+        tree.column("quem", width=150, minwidth=110)
+        tree.column("assunto", width=420, minwidth=220)
+
+        barra_y = ttk.Scrollbar(frame_lista, orient=tk.VERTICAL, command=tree.yview)
+        barra_x = ttk.Scrollbar(frame_lista, orient=tk.HORIZONTAL, command=tree.xview)
+        tree.configure(yscrollcommand=barra_y.set, xscrollcommand=barra_x.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        barra_y.grid(row=0, column=1, sticky="ns")
+        barra_x.grid(row=1, column=0, sticky="ew")
+        frame_lista.grid_rowconfigure(0, weight=1)
+        frame_lista.grid_columnconfigure(0, weight=1)
+        tree.tag_configure("par", background="#f8fafc")
+
+        frame_detalhes = tk.LabelFrame(
+            principal, text="  PRÉVIA DO REGISTRO  ",
+            bg="white", fg="#344054", font=("Segoe UI", 9, "bold"),
+            padx=10, pady=8
+        )
+        principal.add(frame_detalhes, weight=4)
+
+        lbl_detalhe = tk.Label(
+            frame_detalhes, text="Selecione uma reclamação na lista.",
+            bg="white", fg="#667085", font=("Segoe UI", 9, "bold"),
+            justify=tk.LEFT, wraplength=320
+        )
+        lbl_detalhe.pack(fill=tk.X, anchor="w", pady=(0, 8))
+
+        tk.Label(
+            frame_detalhes, text="ASSUNTO",
+            bg="white", fg="#344054", font=("Segoe UI", 8, "bold")
+        ).pack(anchor="w")
+
+        texto_assunto = scrolledtext.ScrolledText(
+            frame_detalhes, height=8, wrap=tk.WORD,
+            font=("Segoe UI", 8), bg="#f8fafc",
+            fg="#344054", padx=7, pady=6
+        )
+        texto_assunto.pack(fill=tk.BOTH, expand=True, pady=(3, 8))
+
+        tk.Label(
+            frame_detalhes, text="RESOLUÇÃO / DEVOLUTIVA",
+            bg="white", fg="#344054", font=("Segoe UI", 8, "bold")
+        ).pack(anchor="w")
+
+        texto_resolucao = scrolledtext.ScrolledText(
+            frame_detalhes, height=8, wrap=tk.WORD,
+            font=("Segoe UI", 8), bg="#f8fafc",
+            fg="#344054", padx=7, pady=6
+        )
+        texto_resolucao.pack(fill=tk.BOTH, expand=True, pady=(3, 0))
+        for widget in (texto_assunto, texto_resolucao):
+            widget.config(state=tk.DISABLED)
+
+        dados_por_linha = {registro[0]: registro for registro in dados_master}
+        btn_carregar = None
+        btn_excluir = None
+
+        def preencher_texto(widget, valor):
+            widget.config(state=tk.NORMAL)
+            widget.delete("1.0", tk.END)
+            widget.insert(tk.END, valor or "")
+            widget.config(state=tk.DISABLED)
+
+        def atualizar_previa(event=None):
+            selecionados = tree.selection()
+            if not selecionados:
+                lbl_detalhe.config(text="Selecione uma reclamação na lista.")
+                preencher_texto(texto_assunto, "")
+                preencher_texto(texto_resolucao, "")
+                if btn_carregar:
+                    btn_carregar.config(state=tk.DISABLED)
+                    btn_excluir.config(state=tk.DISABLED)
+                return
+
+            linha = int(selecionados[0])
+            registro = dados_por_linha.get(linha)
+            if not registro:
+                return
+            lbl_detalhe.config(
+                text=f"Linha {linha}  •  {registro[1]}  •  {registro[2]}  •  {registro[3]}"
+            )
+            preencher_texto(texto_assunto, registro[4])
+            preencher_texto(texto_resolucao, registro[5])
+            btn_carregar.config(state=tk.NORMAL)
+            btn_excluir.config(state=tk.NORMAL)
+
+        def popular_tabela(*args):
+            filtro = normalizar_texto_comparacao(var_busca.get())
+            mes_selecionado = var_mes.get()
+            tree.delete(*tree.get_children())
+            exibidos = 0
+
+            for registro in dados_master:
+                if mes_selecionado != "Todos" and registro[1] != mes_selecionado:
+                    continue
+                texto = normalizar_texto_comparacao(" ".join(str(c) for c in registro[1:]))
+                if filtro and filtro not in texto:
+                    continue
+
+                resumo = registro[4].replace("\n", " ")
+                if len(resumo) > 115:
+                    resumo = resumo[:115] + "..."
+                tree.insert(
+                    "", tk.END, iid=str(registro[0]),
+                    values=(registro[0], registro[1], registro[2], registro[3], resumo),
+                    tags=("par",) if exibidos % 2 else ()
+                )
+                exibidos += 1
+
+            lbl_contagem.config(text=f"{exibidos} de {len(dados_master)} registros")
+            atualizar_previa()
+
+        def limpar_filtros():
+            var_busca.set("")
+            var_mes.set("Todos")
+            entry_filtro.focus_set()
+
+        tk.Button(
+            filtros, text="Limpar filtros",
+            bg="#64748b", fg="white", activebackground="#475569",
+            relief=tk.FLAT, font=("Segoe UI", 8, "bold"),
+            padx=10, pady=5, command=limpar_filtros
+        ).pack(side=tk.LEFT)
+
+        entry_filtro.bind("<KeyRelease>", popular_tabela)
+        entry_filtro.bind("<Return>", popular_tabela)
+        combo_mes.bind("<<ComboboxSelected>>", popular_tabela)
+        tree.bind("<<TreeviewSelect>>", atualizar_previa)
+
+        frame_acoes = tk.Frame(janela_busca, bg=cor_fundo, padx=14, pady=9)
+        frame_acoes.pack(fill=tk.X)
+
+        btn_carregar = tk.Button(
+            frame_acoes, text="✏  Carregar para edição",
+            bg="#196f3d", fg="white", activebackground="#145a32",
+            relief=tk.FLAT, font=("Segoe UI", 9, "bold"),
+            padx=13, pady=8, state=tk.DISABLED
+        )
+        btn_carregar.pack(side=tk.LEFT)
+
+        btn_excluir = tk.Button(
+            frame_acoes, text="🗑  Excluir linha da Master",
+            bg="#b91c1c", fg="white", activebackground="#991b1b",
+            relief=tk.FLAT, font=("Segoe UI", 9, "bold"),
+            padx=13, pady=8, state=tk.DISABLED
+        )
+        btn_excluir.pack(side=tk.RIGHT)
 
         def carregar_selecionado():
-            selecionado = tree.selection()
-            if not selecionado: return
-            linha_id = int(selecionado[0])
-            linha_dados = next((d for d in dados_master if d[0] == linha_id), None)
-            
-            if linha_dados:
-                self.entrar_modo_edicao(linha_dados)
-                janela_busca.destroy()
-                
-        tree.bind("<Double-1>", lambda e: carregar_selecionado())
-        
-        def excluir_linha_selecionada():
-            selecionado = tree.selection()
-            if not selecionado: 
-                messagebox.showwarning("Aviso", "Selecione uma linha para excluir.", parent=janela_busca)
+            selecionados = tree.selection()
+            if not selecionados:
                 return
-            linha_id = int(selecionado[0])
-            
-            resposta = messagebox.askyesno("Excluir Linha", f"ATENÇÃO: Tem certeza que deseja apagar a Linha {linha_id} da planilha Master '{aba}'?\nIsso não pode ser desfeito!", parent=janela_busca)
-            
-            if resposta:
-                try:
-                    wb = load_workbook(arq)
-                    ws = wb[aba]
-                    ws.delete_rows(linha_id)
-                    wb.save(arq)
-                    messagebox.showinfo("Sucesso", f"Linha {linha_id} apagada da planilha Master com sucesso!", parent=janela_busca)
-                    janela_busca.destroy()
-                    self.abrir_busca_master()
-                except Exception as e:
-                    messagebox.showerror("Erro", f"Erro ao apagar linha. Verifique se a planilha está fechada no Excel.\n\nDetalhes: {e}", parent=janela_busca)
+            registro = dados_por_linha.get(int(selecionados[0]))
+            if registro:
+                self.entrar_modo_edicao(registro)
+                self.app_notebook.select(self.workspace_page)
+                janela_busca.destroy()
 
-        tk.Button(frame_botoes_busca, text="✏️ Carregar Reclamação para Edição", bg="#27ae60", fg="white", font=("Segoe UI", 10, "bold"), command=carregar_selecionado).pack(side=tk.LEFT, padx=15)
-        tk.Button(frame_botoes_busca, text="🗑️ Excluir Linha da Planilha", bg="#e74c3c", fg="white", font=("Segoe UI", 10, "bold"), command=excluir_linha_selecionada).pack(side=tk.RIGHT, padx=15)
+        def excluir_linha_selecionada():
+            selecionados = tree.selection()
+            if not selecionados:
+                return
+            linha = int(selecionados[0])
+            confirmado = messagebox.askyesno(
+                "Confirmar exclusão",
+                f"Tem certeza de que deseja excluir a linha {linha} da aba '{aba}'?\n\n"
+                "Essa alteração na Planilha Master não pode ser desfeita.",
+                parent=janela_busca
+            )
+            if not confirmado:
+                return
+
+            wb_excluir = None
+            try:
+                wb_excluir = load_workbook(arq)
+                if aba not in wb_excluir.sheetnames:
+                    raise ValueError(f"A aba '{aba}' não existe mais na planilha.")
+                wb_excluir[aba].delete_rows(linha, 1)
+                wb_excluir.save(arq)
+                wb_excluir.close()
+                wb_excluir = None
+                messagebox.showinfo(
+                    "Linha excluída",
+                    f"A linha {linha} foi removida da aba '{aba}'.",
+                    parent=janela_busca
+                )
+                janela_busca.destroy()
+                self.abrir_busca_master()
+            except PermissionError:
+                messagebox.showerror(
+                    "Planilha em uso",
+                    "Feche a Planilha Master no Excel antes de excluir uma linha.",
+                    parent=janela_busca
+                )
+            except Exception as erro:
+                messagebox.showerror("Erro ao excluir", str(erro), parent=janela_busca)
+            finally:
+                if wb_excluir is not None:
+                    try:
+                        wb_excluir.close()
+                    except Exception:
+                        pass
+
+        btn_carregar.config(command=carregar_selecionado)
+        btn_excluir.config(command=excluir_linha_selecionada)
+        tree.bind("<Double-1>", lambda e: carregar_selecionado())
+
+        popular_tabela()
+        entry_filtro.focus_set()
 
     def entrar_modo_edicao(self, dados_linha):
         self.linha_em_edicao = dados_linha[0]
