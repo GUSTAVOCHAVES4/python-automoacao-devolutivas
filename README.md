@@ -39,6 +39,8 @@ O executável Windows é gerado pelo GitHub Actions com PyInstaller. O fluxo tam
 
 Para gerar uma versão publicada, crie uma tag no formato `v1.0.0`. O workflow `.github/workflows/build-windows.yml` compila o pacote e anexa o ZIP à Release automaticamente.
 
+Cada atualização da branch `main` também gera um artefato temporário na aba **Actions**, disponível por 30 dias. As versões destinadas ao público devem ser publicadas por uma tag `v*`, que cria uma Release permanente com o ZIP para download.
+
 ## Requisitos para executar a versão-fonte
 
 - Windows 10 ou 11
