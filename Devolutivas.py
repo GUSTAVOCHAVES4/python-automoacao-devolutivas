@@ -1243,9 +1243,9 @@ class AssistenteTriagem:
         btn_migrar.pack(side=tk.RIGHT)
 
     def abrir_busca_master(self):
-        """Busca filtrável na Master, com prévia e ações sobre o registro selecionado."""
+        """Busca reclamações em todas as abas/anos da Master, com filtros e prévia."""
         arq = os.path.normpath(self.entry_arquivo_saida.get().strip())
-        aba = self.entry_aba.get().strip() or "Geral"
+        aba_atual = self.entry_aba.get().strip() or "Geral"
         if not os.path.splitext(arq)[1]:
             arq += ".xlsx"
 
@@ -1258,32 +1258,41 @@ class AssistenteTriagem:
             return
 
         dados_master = []
+        abas_disponiveis = []
         wb = None
         try:
             wb = load_workbook(arq, data_only=True, read_only=True)
-            if aba not in wb.sheetnames:
+            abas_disponiveis = list(wb.sheetnames)
+            if not abas_disponiveis:
                 messagebox.showwarning(
-                    "Aba não encontrada",
-                    f"A aba '{aba}' ainda não existe na Planilha Master.",
+                    "Planilha vazia",
+                    "A Planilha Master não possui abas para pesquisar.",
                     parent=self.janela_dialogo_ativa()
                 )
                 return
 
-            ws = wb[aba]
-            for indice, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                if indice == 1:
-                    continue
-                if not any(valor is not None and str(valor).strip() for valor in row):
-                    continue
-                valores = [
-                    str(row[coluna]).strip() if len(row) > coluna and row[coluna] is not None else ""
-                    for coluna in range(5)
-                ]
-                dados_master.append((indice, *valores))
+            # Carrega cada aba da Master para permitir pesquisar por ano sem
+            # obrigar a fechar e reabrir a janela a cada troca de ano.
+            for nome_aba in abas_disponiveis:
+                ws = wb[nome_aba]
+                for indice, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                    if indice == 1:
+                        continue
+                    if not any(valor is not None and str(valor).strip() for valor in row):
+                        continue
+
+                    valores = [
+                        str(row[coluna]).strip()
+                        if len(row) > coluna and row[coluna] is not None else ""
+                        for coluna in range(5)
+                    ]
+                    # Os seis primeiros campos permanecem no formato antigo,
+                    # e a aba é guardada no índice 6 para editar/excluir no ano correto.
+                    dados_master.append((indice, *valores, nome_aba))
         except Exception as erro:
             messagebox.showerror(
                 "Erro ao ler a Master",
-                f"Não consegui abrir a aba '{aba}'.\n\n{erro}",
+                f"Não consegui abrir as abas da Planilha Master.\n\n{erro}",
                 parent=self.janela_dialogo_ativa()
             )
             return
@@ -1296,8 +1305,8 @@ class AssistenteTriagem:
 
         janela_busca = tk.Toplevel(self.root)
         janela_busca.title("Buscar, revisar e editar reclamações")
-        janela_busca.geometry("1220x740")
-        janela_busca.minsize(1000, 640)
+        janela_busca.geometry("1280x760")
+        janela_busca.minsize(1050, 650)
         self.exibir_janela_secundaria(janela_busca)
 
         cor_azul = "#172b4d"
@@ -1329,7 +1338,8 @@ class AssistenteTriagem:
             bg=cor_azul, fg="white", font=("Segoe UI", 14, "bold")
         ).pack(anchor="w")
         tk.Label(
-            topo, text=f"Aba: {aba}  •  {os.path.basename(arq)}",
+            topo,
+            text=f"Base: {os.path.basename(arq)}  •  {len(abas_disponiveis)} aba(s)/ano(s) disponíveis",
             bg=cor_azul, fg="#d5dfeb", font=("Segoe UI", 8)
         ).pack(anchor="w", pady=(3, 0))
 
@@ -1346,21 +1356,34 @@ class AssistenteTriagem:
 
         var_busca = tk.StringVar()
         entry_filtro = tk.Entry(
-            filtros, textvariable=var_busca, width=38,
+            filtros, textvariable=var_busca, width=34,
             font=("Segoe UI", 10), relief=tk.SOLID, bd=1
         )
-        entry_filtro.pack(side=tk.LEFT, padx=(8, 14), ipady=4)
+        entry_filtro.pack(side=tk.LEFT, padx=(8, 12), ipady=4)
+
+        tk.Label(
+            filtros, text="Ano / Aba", bg="white", fg="#344054",
+            font=("Segoe UI", 9, "bold")
+        ).pack(side=tk.LEFT)
+
+        opcoes_ano = ["Todos os anos"] + abas_disponiveis
+        ano_inicial = aba_atual if aba_atual in abas_disponiveis else "Todos os anos"
+        var_ano = tk.StringVar(value=ano_inicial)
+        combo_ano = ttk.Combobox(
+            filtros, textvariable=var_ano,
+            values=opcoes_ano, state="readonly", width=15
+        )
+        combo_ano.pack(side=tk.LEFT, padx=(7, 12))
 
         tk.Label(
             filtros, text="Mês", bg="white", fg="#344054",
             font=("Segoe UI", 9, "bold")
         ).pack(side=tk.LEFT)
 
-        meses = sorted({d[1] for d in dados_master if d[1]}, key=lambda v: v.casefold())
         var_mes = tk.StringVar(value="Todos")
         combo_mes = ttk.Combobox(
             filtros, textvariable=var_mes,
-            values=["Todos"] + meses, state="readonly", width=18
+            values=["Todos"], state="readonly", width=16
         )
         combo_mes.pack(side=tk.LEFT, padx=(7, 12))
 
@@ -1370,7 +1393,6 @@ class AssistenteTriagem:
         )
         lbl_contagem.pack(side=tk.RIGHT, padx=4)
 
-        # Lista à esquerda e prévia completa à direita.
         principal = ttk.PanedWindow(janela_busca, orient=tk.HORIZONTAL)
         principal.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 8))
 
@@ -1381,22 +1403,23 @@ class AssistenteTriagem:
         )
         principal.add(frame_lista, weight=7)
 
-        colunas = ("linha", "mes", "unidade", "quem", "assunto")
+        colunas = ("linha", "ano", "mes", "unidade", "quem", "assunto")
         tree = ttk.Treeview(
             frame_lista, columns=colunas, show="headings",
             style="BuscaMaster.Treeview", selectmode="browse"
         )
         for coluna, titulo in [
-            ("linha", "Linha"), ("mes", "Mês"),
-            ("unidade", "Unidade"), ("quem", "Quem / Setor"),
-            ("assunto", "Resumo do assunto")
+            ("linha", "Linha"), ("ano", "Ano"),
+            ("mes", "Mês"), ("unidade", "Unidade"),
+            ("quem", "Quem / Setor"), ("assunto", "Resumo do assunto")
         ]:
             tree.heading(coluna, text=titulo)
 
-        tree.column("linha", width=58, minwidth=50, anchor="center", stretch=False)
+        tree.column("linha", width=55, minwidth=48, anchor="center", stretch=False)
+        tree.column("ano", width=75, minwidth=65, anchor="center", stretch=False)
         tree.column("mes", width=90, minwidth=75, anchor="center", stretch=False)
-        tree.column("unidade", width=135, minwidth=100)
-        tree.column("quem", width=150, minwidth=110)
+        tree.column("unidade", width=140, minwidth=105)
+        tree.column("quem", width=155, minwidth=115)
         tree.column("assunto", width=420, minwidth=220)
 
         barra_y = ttk.Scrollbar(frame_lista, orient=tk.VERTICAL, command=tree.yview)
@@ -1449,7 +1472,7 @@ class AssistenteTriagem:
         for widget in (texto_assunto, texto_resolucao):
             widget.config(state=tk.DISABLED)
 
-        dados_por_linha = {registro[0]: registro for registro in dados_master}
+        dados_por_id = {str(indice): registro for indice, registro in enumerate(dados_master)}
         btn_carregar = None
         btn_excluir = None
 
@@ -1459,9 +1482,15 @@ class AssistenteTriagem:
             widget.insert(tk.END, valor or "")
             widget.config(state=tk.DISABLED)
 
-        def atualizar_previa(event=None):
+        def registro_selecionado():
             selecionados = tree.selection()
             if not selecionados:
+                return None
+            return dados_por_id.get(selecionados[0])
+
+        def atualizar_previa(event=None):
+            registro = registro_selecionado()
+            if not registro:
                 lbl_detalhe.config(text="Selecione uma reclamação na lista.")
                 preencher_texto(texto_assunto, "")
                 preencher_texto(texto_resolucao, "")
@@ -1470,38 +1499,61 @@ class AssistenteTriagem:
                     btn_excluir.config(state=tk.DISABLED)
                 return
 
-            linha = int(selecionados[0])
-            registro = dados_por_linha.get(linha)
-            if not registro:
-                return
+            linha, ano = registro[0], registro[6]
             lbl_detalhe.config(
-                text=f"Linha {linha}  •  {registro[1]}  •  {registro[2]}  •  {registro[3]}"
+                text=f"Ano {ano}  •  Linha {linha}  •  {registro[1]}  •  {registro[2]}  •  {registro[3]}"
             )
             preencher_texto(texto_assunto, registro[4])
             preencher_texto(texto_resolucao, registro[5])
             btn_carregar.config(state=tk.NORMAL)
             btn_excluir.config(state=tk.NORMAL)
 
+        def atualizar_opcoes_meses():
+            ano_selecionado = var_ano.get()
+            meses = sorted({
+                registro[1] for registro in dados_master
+                if registro[1] and (
+                    ano_selecionado == "Todos os anos"
+                    or registro[6] == ano_selecionado
+                )
+            }, key=lambda valor: valor.casefold())
+
+            combo_mes.configure(values=["Todos"] + meses)
+            if var_mes.get() not in ["Todos"] + meses:
+                var_mes.set("Todos")
+
         def popular_tabela(*args):
             filtro = normalizar_texto_comparacao(var_busca.get())
+            ano_selecionado = var_ano.get()
             mes_selecionado = var_mes.get()
+
             for item in tree.get_children():
                 tree.delete(item)
             exibidos = 0
 
-            for registro in dados_master:
+            for indice, registro in enumerate(dados_master):
+                if ano_selecionado != "Todos os anos" and registro[6] != ano_selecionado:
+                    continue
                 if mes_selecionado != "Todos" and registro[1] != mes_selecionado:
                     continue
-                texto = normalizar_texto_comparacao(" ".join(str(c) for c in registro[1:]))
+
+                texto = normalizar_texto_comparacao(
+                    " ".join(str(c) for c in registro[1:])
+                )
                 if filtro and filtro not in texto:
                     continue
 
                 resumo = registro[4].replace("\n", " ")
-                if len(resumo) > 115:
-                    resumo = resumo[:115] + "..."
+                if len(resumo) > 110:
+                    resumo = resumo[:110] + "..."
+
+                chave = str(indice)
                 tree.insert(
-                    "", tk.END, iid=str(registro[0]),
-                    values=(registro[0], registro[1], registro[2], registro[3], resumo),
+                    "", tk.END, iid=chave,
+                    values=(
+                        registro[0], registro[6], registro[1],
+                        registro[2], registro[3], resumo
+                    ),
                     tags=("par",) if exibidos % 2 else ()
                 )
                 exibidos += 1
@@ -1509,9 +1561,16 @@ class AssistenteTriagem:
             lbl_contagem.config(text=f"{exibidos} de {len(dados_master)} registros")
             atualizar_previa()
 
+        def ao_trocar_ano(event=None):
+            atualizar_opcoes_meses()
+            popular_tabela()
+
         def limpar_filtros():
             var_busca.set("")
+            var_ano.set("Todos os anos")
             var_mes.set("Todos")
+            atualizar_opcoes_meses()
+            popular_tabela()
             entry_filtro.focus_set()
 
         tk.Button(
@@ -1523,6 +1582,7 @@ class AssistenteTriagem:
 
         entry_filtro.bind("<KeyRelease>", popular_tabela)
         entry_filtro.bind("<Return>", popular_tabela)
+        combo_ano.bind("<<ComboboxSelected>>", ao_trocar_ano)
         combo_mes.bind("<<ComboboxSelected>>", popular_tabela)
         tree.bind("<<TreeviewSelect>>", atualizar_previa)
 
@@ -1546,23 +1606,28 @@ class AssistenteTriagem:
         btn_excluir.pack(side=tk.RIGHT)
 
         def carregar_selecionado():
-            selecionados = tree.selection()
-            if not selecionados:
+            registro = registro_selecionado()
+            if not registro:
                 return
-            registro = dados_por_linha.get(int(selecionados[0]))
-            if registro:
-                self.entrar_modo_edicao(registro)
-                self.app_notebook.select(self.workspace_page)
-                janela_busca.destroy()
+
+            # A edição grava usando a aba configurada no formulário principal.
+            self.entry_aba.delete(0, tk.END)
+            self.entry_aba.insert(0, registro[6])
+            self.salvar_config()
+            self.entrar_modo_edicao(registro[:6])
+            self.app_notebook.select(self.workspace_page)
+            janela_busca.destroy()
 
         def excluir_linha_selecionada():
-            selecionados = tree.selection()
-            if not selecionados:
+            registro = registro_selecionado()
+            if not registro:
                 return
-            linha = int(selecionados[0])
+
+            linha = registro[0]
+            ano = registro[6]
             confirmado = messagebox.askyesno(
                 "Confirmar exclusão",
-                f"Tem certeza de que deseja excluir a linha {linha} da aba '{aba}'?\n\n"
+                f"Tem certeza de que deseja excluir a linha {linha} da aba '{ano}'?\n\n"
                 "Essa alteração na Planilha Master não pode ser desfeita.",
                 parent=janela_busca
             )
@@ -1572,19 +1637,26 @@ class AssistenteTriagem:
             wb_excluir = None
             try:
                 wb_excluir = load_workbook(arq)
-                if aba not in wb_excluir.sheetnames:
-                    raise ValueError(f"A aba '{aba}' não existe mais na planilha.")
-                wb_excluir[aba].delete_rows(linha, 1)
+                if ano not in wb_excluir.sheetnames:
+                    raise ValueError(f"A aba '{ano}' não existe mais na planilha.")
+
+                wb_excluir[ano].delete_rows(linha, 1)
                 wb_excluir.save(arq)
                 wb_excluir.close()
                 wb_excluir = None
+
+                self.entry_aba.delete(0, tk.END)
+                self.entry_aba.insert(0, ano)
+                self.salvar_config()
+
                 messagebox.showinfo(
                     "Linha excluída",
-                    f"A linha {linha} foi removida da aba '{aba}'.",
+                    f"A linha {linha} foi removida da aba '{ano}'.",
                     parent=janela_busca
                 )
                 janela_busca.destroy()
                 self.abrir_busca_master()
+
             except PermissionError:
                 messagebox.showerror(
                     "Planilha em uso",
@@ -1604,6 +1676,7 @@ class AssistenteTriagem:
         btn_excluir.config(command=excluir_linha_selecionada)
         tree.bind("<Double-1>", lambda e: carregar_selecionado())
 
+        atualizar_opcoes_meses()
         popular_tabela()
         entry_filtro.focus_set()
 
