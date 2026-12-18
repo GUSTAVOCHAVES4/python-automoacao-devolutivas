@@ -2548,21 +2548,25 @@ class AssistenteTriagem:
                     self.lbl_foco.config(text="Corrigindo inclinação e analisando texto...", fg="#f39c12")
                     self.root.update()
                     img_completa = dados_aba["pil_image"]
-                    xs = self.poly_coords[0::2]
-                    ys = self.poly_coords[1::2]
+                    # As coordenadas do polígono estão no tamanho exibido no Canvas;
+                    # convertemos para a imagem-base antes de recortar para o OCR.
+                    fator_zoom = max(0.4, min(3.0, float(dados_aba.get("zoom", 1.0))))
+                    coords_base = [coord / fator_zoom for coord in self.poly_coords]
+                    xs = coords_base[0::2]
+                    ys = coords_base[1::2]
                     left, top = min(xs), min(ys)
                     right, bottom = max(xs), max(ys)
                     
                     if abs(right - left) < 10 or abs(bottom - top) < 10: return ""
                     crop_img = img_completa.crop((left, top, right, bottom))
                     mask = Image.new('L', crop_img.size, 0)
-                    poly_shifted = [(self.poly_coords[i] - left, self.poly_coords[i+1] - top) for i in range(0, 8, 2)]
+                    poly_shifted = [(coords_base[i] - left, coords_base[i+1] - top) for i in range(0, 8, 2)]
                     ImageDraw.Draw(mask).polygon(poly_shifted, outline=255, fill=255)
                     white_bg = Image.new('RGB', crop_img.size, (255, 255, 255))
                     masked_img = Image.composite(crop_img, white_bg, mask)
                     
-                    dx = self.poly_coords[2] - self.poly_coords[0]
-                    dy = self.poly_coords[3] - self.poly_coords[1]
+                    dx = coords_base[2] - coords_base[0]
+                    dy = coords_base[3] - coords_base[1]
                     angle = math.degrees(math.atan2(dy, dx))
                     
                     rotated_img = masked_img.rotate(angle, fillcolor=(255,255,255), expand=True)
