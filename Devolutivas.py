@@ -8,6 +8,7 @@ import math
 import difflib
 import tempfile
 import ctypes
+import sys
 from openpyxl.styles import Alignment
 from openpyxl import load_workbook
 from datetime import datetime
@@ -35,14 +36,57 @@ except ImportError:
 
 # Biblioteca de OCR (Leitura de Escaneados)
 HAS_OCR = True
+TESSERACT_DISPONIVEL = False
 try:
     import pytesseract
-    # ATENÇÃO: Verifique se este é o local exato onde você instalou o Tesseract!
-    pytesseract.pytesseract.tesseract_cmd = r'C:\Users\X458530\Tesseract\tesseract.exe'
+
+    def configurar_tesseract():
+        """Localiza o Tesseract empacotado com o app ou instalado no Windows."""
+        diretorios_base = []
+        if getattr(sys, "frozen", False):
+            diretorios_base.append(os.path.dirname(sys.executable))
+            diretorios_base.append(getattr(sys, "_MEIPASS", ""))
+        else:
+            diretorios_base.append(os.path.dirname(os.path.abspath(__file__)))
+
+        candidatos = []
+        for base in diretorios_base:
+            if base:
+                candidatos.append(os.path.join(base, "tesseract", "tesseract.exe"))
+
+        candidatos.extend([
+            os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Tesseract-OCR", "tesseract.exe"),
+            os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Tesseract-OCR", "tesseract.exe"),
+            r"C:\Users\X458530\Tesseract\tesseract.exe"
+        ])
+
+        for executavel in candidatos:
+            if os.path.isfile(executavel):
+                pytesseract.pytesseract.tesseract_cmd = executavel
+                pasta_dados = os.path.join(os.path.dirname(executavel), "tessdata")
+                if os.path.isdir(pasta_dados):
+                    os.environ["TESSDATA_PREFIX"] = pasta_dados
+                return True
+
+        # Permite usar uma instalação já adicionada ao PATH do Windows.
+        pytesseract.pytesseract.tesseract_cmd = "tesseract"
+        return True
+
+    TESSERACT_DISPONIVEL = configurar_tesseract()
 except ImportError:
     HAS_OCR = False
 
 warnings.filterwarnings('ignore', category=UserWarning, module='openpyxl')
+
+
+def obter_diretorio_dados_aplicacao():
+    """Usa AppData quando empacotado, evitando gravar dados dentro da pasta do programa."""
+    if getattr(sys, "frozen", False):
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        diretorio = os.path.join(base, "EstudioDeDevolutivas")
+        os.makedirs(diretorio, exist_ok=True)
+        return diretorio
+    return os.getcwd()
 
 
 def normalizar_texto_comparacao(valor):
@@ -139,9 +183,10 @@ class AssistenteTriagem:
         self.last_x = 0
         self.last_y = 0
         
-        self.arquivo_historico = "historico_status_arquivos.json"
-        self.arquivo_config = "config_estudio.json" 
-        self.arquivo_notas = "notas_arquivos_indecifraveis.txt" 
+        diretorio_dados = obter_diretorio_dados_aplicacao()
+        self.arquivo_historico = os.path.join(diretorio_dados, "historico_status_arquivos.json")
+        self.arquivo_config = os.path.join(diretorio_dados, "config_estudio.json")
+        self.arquivo_notas = os.path.join(diretorio_dados, "notas_arquivos_indecifraveis.txt")
         
         self.arquivos_processados = {}
         self.caminho_master = "Base_Reclamacoes.xlsx"
