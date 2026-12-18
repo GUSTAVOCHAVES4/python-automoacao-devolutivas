@@ -4,8 +4,8 @@ Aplicação desktop para Windows, desenvolvida em Python/Tkinter, para apoiar a 
 
 ## Baixar e utilizar
 
-1. Acesse a aba **Releases** deste repositório.
-2. Baixe o arquivo `EstudioDeDevolutivas-Windows.zip` da versão mais recente.
+1. Abra a página [Downloads / versão mais recente](https://github.com/GUSTAVOCHAVES4/python-automoacao-devolutivas/releases/latest).
+2. Baixe `EstudioDeDevolutivas-Windows.zip` em **Assets**. Esse link da Release é permanente e não tem o prazo de expiração dos artefatos temporários do Actions.
 3. Extraia a pasta inteira no computador.
 4. Abra `EstudioDeDevolutivas.exe`.
 5. Na primeira utilização, configure o caminho da Planilha Master compartilhada na rede. Todos os usuários autorizados devem apontar para o mesmo arquivo.
@@ -39,11 +39,12 @@ O pacote inclui o Tesseract OCR e os dados do idioma português. Não é necess�
 
 O executável Windows é gerado pelo GitHub Actions com PyInstaller. O fluxo também prepara uma cópia do Tesseract OCR para acompanhar o aplicativo.
 
-Para gerar uma versão publicada, crie uma tag no formato `v1.0.0`. O workflow `.github/workflows/build-windows.yml` compila o pacote e anexa o ZIP à Release automaticamente.
+O workflow `.github/workflows/build-windows.yml` compila o pacote e atualiza automaticamente a Release **latest** sempre que a branch `main` é atualizada ou quando o fluxo é executado manualmente.
 
-Para gerar o pacote de teste da versão atual, abra **Actions → Build Windows executable → Run workflow** e execute na branch `main`. Quando terminar, baixe `EstudioDeDevolutivas-Windows` na seção **Artifacts** da execução. Esse artefato temporário fica disponível por 30 dias.
+- **Download permanente:** [Releases / versão mais recente](https://github.com/GUSTAVOCHAVES4/python-automoacao-devolutivas/releases/latest). O ZIP fica disponível até ser removido ou substituído por uma nova compilação.
+- **Artefato de teste:** a seção **Actions → execução → Artifacts** continua disponível por 30 dias. Ela é temporária e não deve ser usada como link de distribuição ao público.
 
-As versões destinadas ao público devem ser publicadas por uma tag `v*`, que cria uma Release permanente com o ZIP para download.
+As Actions utilizadas pelo workflow foram atualizadas para versões compatíveis com o runtime Node 24.
 
 ## Requisitos para executar a versão-fonte
 
