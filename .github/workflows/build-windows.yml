@@ -1,0 +1,120 @@
+name: Build Windows executable
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependências Python
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Verificar sintaxe
+        run: python -m py_compile Devolutivas.py
+
+      - name: Instalar Tesseract OCR
+        shell: pwsh
+        run: |
+          $version = "5.5.3.20260724"
+          $url = "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-$version.exe"
+          $installer = Join-Path $env:RUNNER_TEMP "tesseract-setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+
+          $hashEsperado = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"
+          $hashAtual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash
+          if ($hashAtual -ne $hashEsperado) {
+            throw "O checksum do instalador do Tesseract não corresponde ao esperado."
+          }
+
+          $processo = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          if ($processo.ExitCode -ne 0) {
+            throw "A instalação do Tesseract terminou com erro: $($processo.ExitCode)"
+          }
+
+          $origem = Join-Path $env:ProgramFiles "Tesseract-OCR"
+          if (-not (Test-Path (Join-Path $origem "tesseract.exe"))) {
+            throw "O Tesseract não foi encontrado após a instalação."
+          }
+
+          $pastaDados = Join-Path $origem "tessdata"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/por.traineddata" -OutFile (Join-Path $pastaDados "por.traineddata")
+
+          $idiomas = & (Join-Path $origem "tesseract.exe") --list-langs 2>&1
+          if (($idiomas -join "`n") -notmatch "por") {
+            throw "O idioma português não foi instalado corretamente no Tesseract."
+          }
+
+      - name: Gerar executável com PyInstaller
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name "EstudioDeDevolutivas" --hidden-import=win32com.client --hidden-import=win32timezone --collect-submodules=win32com --collect-all=fitz --collect-all=pptx Devolutivas.py
+
+      - name: Incluir Tesseract e instruções
+        shell: pwsh
+        run: |
+          $origem = Join-Path $env:ProgramFiles "Tesseract-OCR"
+          $destino = Join-Path "dist\EstudioDeDevolutivas" "tesseract"
+          New-Item -ItemType Directory -Force -Path $destino | Out-Null
+          Copy-Item -Path (Join-Path $origem "*") -Destination $destino -Recurse -Force
+
+          @"
+          ESTÚDIO DE DEVOLUTIVAS — WINDOWS
+
+          1. Extraia a pasta EstudioDeDevolutivas inteira para um local do computador.
+          2. Abra a pasta extraída.
+          3. Dê dois cliques em EstudioDeDevolutivas.exe.
+
+          Na primeira utilização, selecione a sua própria Planilha Master no topo do programa.
+          O histórico, as preferências e as notas ficam salvos no perfil do Windows do usuário.
+          O Tesseract OCR e o idioma português já acompanham este pacote.
+
+          Não mova o arquivo EXE para fora da pasta extraída: ele precisa dos arquivos
+          e da pasta tesseract que estão junto dele.
+          "@ | Set-Content -Path (Join-Path "dist\EstudioDeDevolutivas" "LEIA-ME.txt") -Encoding UTF8
+
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tesseract-ocr/tesseract/main/LICENSE" -OutFile (Join-Path $destino "LICENSE-TESSERACT.txt")
+
+      - name: Compactar pacote portátil
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\EstudioDeDevolutivas" -DestinationPath "EstudioDevolutivas-Windows.zip" -Force
+
+      - name: Disponibilizar pacote para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: EstudioDeDevolutivas-Windows
+          path: EstudioDeDevolutivas-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publicar Release no GitHub
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: EstudioDeDevolutivas-Windows.zip
+          fail_on_unmatched_files: true
