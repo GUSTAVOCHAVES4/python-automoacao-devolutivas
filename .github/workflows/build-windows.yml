@@ -11,16 +11,20 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: estudio-devolutivas-windows-build
+  cancel-in-progress: true
+
 jobs:
   build-windows:
     runs-on: windows-latest
 
     steps:
       - name: Baixar o código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configurar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -88,7 +92,7 @@ jobs:
           2. Abra a pasta extraída.
           3. Dê dois cliques em EstudioDeDevolutivas.exe.
 
-          Na primeira utilização, selecione a sua própria Planilha Master no topo do programa.
+          Na primeira utilização, configure o caminho da Planilha Master compartilhada na rede. Todos os usuários devem apontar para o mesmo arquivo.
           O histórico, as preferências e as notas ficam salvos no perfil do Windows do usuário.
           O Tesseract OCR e o idioma português já acompanham este pacote.
 
@@ -113,17 +117,27 @@ jobs:
           Get-Item $arquivoZip | Select-Object FullName, Length
 
       - name: Disponibilizar pacote para download
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
         with:
           name: EstudioDeDevolutivas-Windows
           path: ${{ github.workspace }}/EstudioDeDevolutivas-Windows.zip
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publicar Release no GitHub
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - name: Publicar versão permanente para download
+        uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
-          files: EstudioDeDevolutivas-Windows.zip
+          tag_name: latest
+          target_commitish: main
+          name: Estúdio de Devolutivas — versão mais recente
+          body: |
+            Baixe o pacote Windows abaixo, extraia a pasta inteira e execute EstudioDeDevolutivas.exe.
+
+            Este é o link permanente para a versão atual do Estúdio. O arquivo da Release não expira como os artefatos temporários da aba Actions; ele será substituído quando uma nova compilação for publicada.
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          files: ${{ github.workspace }}/EstudioDeDevolutivas-Windows.zip
           fail_on_unmatched_files: true
