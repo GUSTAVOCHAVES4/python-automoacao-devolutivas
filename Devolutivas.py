@@ -2294,6 +2294,43 @@ class AssistenteTriagem:
                 self.abas_abertas[nova_aba._w] = {"tipo": "externo", "nome": nome_arquivo, "id_hist": id_hist, "pasta": pasta_pai, "widget": None}
 
             elif extensao in ['pdf', 'png', 'jpg', 'jpeg']:
+                # Controles de zoom para PDFs e imagens, disponíveis na própria barra do arquivo.
+                tk.Button(
+                    frame_acoes,
+                    text="＋",
+                    bg="#1d4ed8",
+                    fg="white",
+                    activebackground="#1e40af",
+                    activeforeground="white",
+                    relief=tk.FLAT,
+                    font=("Segoe UI", 11, "bold"),
+                    width=3,
+                    command=lambda: self.ajustar_zoom_arquivo(1.2)
+                ).pack(side=tk.RIGHT, padx=2)
+                tk.Button(
+                    frame_acoes,
+                    text="－",
+                    bg="#1d4ed8",
+                    fg="white",
+                    activebackground="#1e40af",
+                    activeforeground="white",
+                    relief=tk.FLAT,
+                    font=("Segoe UI", 11, "bold"),
+                    width=3,
+                    command=lambda: self.ajustar_zoom_arquivo(1/1.2)
+                ).pack(side=tk.RIGHT, padx=2)
+                tk.Button(
+                    frame_acoes,
+                    text="100%",
+                    bg="#dbeafe",
+                    fg="#1e40af",
+                    activebackground="#bfdbfe",
+                    relief=tk.FLAT,
+                    font=("Segoe UI", 9, "bold"),
+                    padx=8,
+                    command=lambda: self.definir_zoom_arquivo(1.0)
+                ).pack(side=tk.RIGHT, padx=2)
+
                 if extensao == 'pdf':
                     tk.Button(
                         frame_acoes,
@@ -2386,7 +2423,9 @@ class AssistenteTriagem:
                         "pasta": pasta_pai,
                         "widget": caixa_texto,
                         "canvas": canvas_pdf,
-                        "pil_image": comp if images else None
+                        "pil_image": comp if images else None,
+                        "pil_image_base": comp.copy() if images else None,
+                        "zoom": 1.0
                     }
                 else:
                     caixa_texto.insert(tk.END, "PyMuPDF não instalado.")
@@ -2605,6 +2644,50 @@ class AssistenteTriagem:
         self.abas_abertas.pop(id_aba_atual, None)
         self.limpar_busca()
         self.root.after_idle(lambda: self.ao_trocar_aba(None))
+
+    def _redesenhar_arquivo_com_zoom(self, dados):
+        """Redimensiona a imagem base sem acumular perda de qualidade."""
+        canvas = dados.get("canvas")
+        imagem_base = dados.get("pil_image_base") or dados.get("pil_image")
+        if not canvas or imagem_base is None:
+            return
+
+        zoom = max(0.4, min(3.0, float(dados.get("zoom", 1.0))))
+        dados["zoom"] = zoom
+        largura = max(1, int(imagem_base.width * zoom))
+        altura = max(1, int(imagem_base.height * zoom))
+        try:
+            filtro = Image.Resampling.LANCZOS
+        except AttributeError:
+            filtro = Image.LANCZOS
+        imagem_exibida = imagem_base.resize((largura, altura), filtro)
+        imagem_tk = ImageTk.PhotoImage(imagem_exibida)
+        canvas.delete("all")
+        canvas.create_image(0, 0, anchor=tk.NW, image=imagem_tk)
+        canvas.image = imagem_tk
+        canvas.config(scrollregion=(0, 0, largura, altura))
+        # A seleção é reiniciada para manter as coordenadas corretas após o zoom.
+        self.poly_coords = []
+
+    def _dados_arquivo_ativo_para_zoom(self):
+        aba = self.notebook.select()
+        if not aba:
+            return None
+        return self.abas_abertas.get(aba)
+
+    def ajustar_zoom_arquivo(self, fator):
+        dados = self._dados_arquivo_ativo_para_zoom()
+        if not dados or dados.get("tipo") != "pdf_imagem":
+            return
+        dados["zoom"] = max(0.4, min(3.0, float(dados.get("zoom", 1.0)) * fator))
+        self._redesenhar_arquivo_com_zoom(dados)
+
+    def definir_zoom_arquivo(self, valor):
+        dados = self._dados_arquivo_ativo_para_zoom()
+        if not dados or dados.get("tipo") != "pdf_imagem":
+            return
+        dados["zoom"] = valor
+        self._redesenhar_arquivo_com_zoom(dados)
 
     def criar_canvas_scroll(self, pai):
         scroll_y = tk.Scrollbar(pai)
